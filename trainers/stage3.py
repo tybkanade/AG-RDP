@@ -56,14 +56,17 @@ class Stage3ClassificationLoss(nn.Module):
         ce = F.cross_entropy(
             logits, targets, reduction="none", label_smoothing=self.label_smoothing
         )
+        sample_weights = None
         if self.class_weights is not None:
             sample_weights = self.class_weights[targets]
-            ce = ce * sample_weights
-        ce_loss = ce.mean()
+        ce_loss = (ce * sample_weights).mean() if sample_weights is not None else ce.mean()
         if self.loss_type == "cross_entropy":
             return ce_loss
 
-        focal_loss = (((1 - torch.exp(-ce)) ** self.focal_gamma) * ce).mean()
+        focal = ((1 - torch.exp(-ce)) ** self.focal_gamma) * ce
+        if sample_weights is not None:
+            focal = focal * sample_weights
+        focal_loss = focal.mean()
         if self.loss_type == "focal":
             return focal_loss
         return self.focal_mix_weight * focal_loss + (1 - self.focal_mix_weight) * ce_loss
