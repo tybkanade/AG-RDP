@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "status": "not-applicable",
+  "advisory": true,
+  "coverage": {
+    "semantic_edges": 0,
+    "supported_edges": 0,
+    "skipped_edges": 0,
+    "tested_text_runs": 113,
+    "skipped_text_runs": 0
+  },
+  "coordinate_system": "CSS pixels relative to root SVG at declared display size",
+  "display_size_css_px": [
+    1760,
+    1180
+  ],
+  "contact_tolerance_css_px": 0.75,
+  "tolerance_note": "Only intersections no longer than this tolerance are classified as minor. All remain reported; a component label is never exempt merely because it belongs to an endpoint.",
+  "raw_hits": 0,
+  "counts": {
+    "visible-text-intrusion": 0,
+    "minor-endpoint-contact": 0,
+    "minor-text-contact": 0,
+    "occluded-intersection": 0
+  },
+  "findings": [],
+  "skipped_edges": [],
+  "skipped_texts": [],
+  "scope": "Annotated M/L/H/V paths, lines and polylines against actual unrotated text-run bounding boxes. Curves, close-path, clip/mask/filter and rotated text are not supported. Only fully opaque axis-aligned unrounded rectangles are considered as occluders. A bbox is not a glyph outline; candidates require visual review. Stroke width, arrowheads, dashed gaps, arbitrary overpainting, semantic correctness, design quality and template fidelity are not validated. No-candidates is not an overall pass.",
+  "svg": "C:\\save\\py\\tumor4\\figures\\anchor_residual_diffusion_no_ehr\\fig.svg"
+}

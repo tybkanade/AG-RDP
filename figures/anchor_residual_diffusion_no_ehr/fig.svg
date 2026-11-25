@@ -1,0 +1,293 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="174mm" height="108.27mm" viewBox="0 0 1800 1120">
+  <title>Anchor-Guided Residual Diffusion for Intraoperative Lung Adenocarcinoma Invasiveness Prediction</title>
+  <desc>Aligned inference and training pathways for a CT and frozen-section WSI model. Postoperative WSI is used only to supervise residual diffusion during training.</desc>
+  <defs>
+    <style>
+      text{font-family:Arial,sans-serif;fill:#183238}
+      .title{font-size:25px;font-weight:700}
+      .section{font-size:18px;font-weight:700;letter-spacing:.6px}
+      .stage{font-size:18px;font-weight:700;letter-spacing:.4px}
+      .name{font-size:23px;font-weight:700}
+      .label{font-size:21px}
+      .body{font-size:19px}
+      .math{font-size:22px;font-weight:700}
+      .small{font-size:19px}
+      .lane{fill:#fbfcfc;stroke:#dbe3e2;stroke-width:2}
+      .trainlane{fill:#fcfaf6;stroke:#e7ddca;stroke-width:2}
+      .ctbox{fill:#edf5f1;stroke:#438875;stroke-width:2}
+      .wsibox{fill:#faf0f3;stroke:#bd6b83;stroke-width:2}
+      .condbox{fill:#eff4f9;stroke:#6486a8;stroke-width:2}
+      .anchorbox{fill:#fcf5e9;stroke:#bd914d;stroke-width:2}
+      .diffbox{fill:#f0f2fa;stroke:#7180b3;stroke-width:2}
+      .fusionbox{fill:#edf6f5;stroke:#4b8988;stroke-width:2}
+      .outputbox{fill:#f1f5ec;stroke:#76905c;stroke-width:2}
+      .whitebox{fill:#fff;stroke:#cbd8d6;stroke-width:1.7}
+      .main{fill:none;stroke:#39565b;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+      .branch{fill:none;stroke:#728789;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+      .learn{fill:none;stroke:#b18a4b;stroke-width:2.4;stroke-dasharray:8 7;stroke-linecap:round;stroke-linejoin:round}
+      .skipct{fill:none;stroke:#438875;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round}
+      .skipwsi{fill:none;stroke:#bd6b83;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round}
+      .dotct{fill:#438875}
+      .dotwsi{fill:#bd6b83}
+      .dotpost{fill:#618aa0}
+      .inksoft{fill:#61777b}
+      .hair{stroke:#ced9d8;stroke-width:1.5}
+    </style>
+    <marker id="arr" markerWidth="10" markerHeight="10" refX="8.5" refY="5" orient="auto">
+      <path d="M0 0L10 5L0 10Z" fill="#39565b"/>
+    </marker>
+    <marker id="arrSoft" markerWidth="9" markerHeight="9" refX="7.5" refY="4.5" orient="auto">
+      <path d="M0 0L9 4.5L0 9Z" fill="#728789"/>
+    </marker>
+    <marker id="arrLearn" markerWidth="9" markerHeight="9" refX="7.5" refY="4.5" orient="auto">
+      <path d="M0 0L9 4.5L0 9Z" fill="#b18a4b"/>
+    </marker>
+  </defs>
+
+  <rect width="1800" height="1120" fill="#fff"/>
+  <text class="title" font-size="25px" x="54" y="62">Anchor-Guided Residual Diffusion</text>
+  <g transform="translate(1332 36)">
+    <path class="main" d="M0 8H52" marker-end="url(#arr)"/>
+    <text class="small" font-size="19px" x="64" y="14">Inference</text>
+    <path class="learn" d="M168 8H220" marker-end="url(#arrLearn)"/>
+    <text class="small" font-size="19px" x="232" y="14">Training only</text>
+  </g>
+
+  <!-- Inference -->
+  <rect class="lane" x="42" y="98" width="1716" height="572" rx="14"/>
+  <text class="section" font-size="18px" x="68" y="137" fill="#39565b">INFERENCE</text>
+  <path class="hair" d="M68 155H1732"/>
+
+  <!-- Input modalities and encoders -->
+  <g id="input-encoders">
+    <rect class="ctbox" x="70" y="205" width="300" height="148" rx="10"/>
+    <text class="stage" font-size="18px" x="92" y="233" fill="#438875">MODALITY 1</text>
+    <g transform="translate(94 252)">
+      <circle cx="35" cy="35" r="31" fill="#31564f"/>
+      <circle cx="35" cy="35" r="24" fill="#a6beb4"/>
+      <ellipse cx="27" cy="35" rx="7" ry="14" fill="#f3f8f5"/>
+      <ellipse cx="43" cy="35" rx="7" ry="14" fill="#f3f8f5"/>
+      <path d="M35 17V53M29 25L35 31L41 25M25 46L35 40L45 46" fill="none" stroke="#438875" stroke-width="2.5" stroke-linecap="round"/>
+    </g>
+    <text class="label" font-size="21px" x="178" y="281">Chest CT</text>
+    <text class="body inksoft" font-size="19px" x="178" y="311">3D encoder</text>
+    <g transform="translate(320 263)">
+      <rect x="0" y="0" width="12" height="48" rx="3" fill="#a9c9bc"/>
+      <rect x="16" y="7" width="12" height="41" rx="3" fill="#80ac9b"/>
+      <rect x="32" y="2" width="12" height="46" rx="3" fill="#438875"/>
+    </g>
+
+    <rect class="wsibox" x="70" y="390" width="300" height="148" rx="10"/>
+    <text class="stage" font-size="18px" x="92" y="418" fill="#a6506b">MODALITY 2</text>
+    <g transform="translate(96 438)">
+      <rect x="10" y="8" width="46" height="54" rx="4" fill="#fff" stroke="#bd6b83" stroke-width="2"/>
+      <rect x="5" y="4" width="46" height="54" rx="4" fill="#f5dfe6" stroke="#bd6b83" stroke-width="2"/>
+      <rect x="0" y="0" width="46" height="54" rx="4" fill="#fffafb" stroke="#bd6b83" stroke-width="2"/>
+      <path d="M4 41C13 26 18 18 24 24C31 32 34 27 42 14V49H4Z" fill="#edc5d1"/>
+      <path d="M4 41C13 32 17 23 24 25C31 28 34 30 42 20M5 48C13 41 19 44 26 35" fill="none" stroke="#a6506b" stroke-width="2" stroke-linecap="round"/>
+    </g>
+    <text class="label" font-size="21px" x="178" y="467">Intra-op WSI</text>
+    <text class="body inksoft" font-size="19px" x="178" y="497">TITAN encoder</text>
+    <g transform="translate(320 449)">
+      <rect x="0" y="0" width="12" height="48" rx="3" fill="#e3b6c3"/>
+      <rect x="16" y="7" width="12" height="41" rx="3" fill="#cd8a9d"/>
+      <rect x="32" y="2" width="12" height="46" rx="3" fill="#bd6b83"/>
+    </g>
+  </g>
+
+  <!-- Ordered main connectors, kept on shared horizontal rails -->
+  <path class="main" d="M370 279H430" marker-end="url(#arr)"/>
+  <path class="main" d="M370 464H398V380H430" marker-end="url(#arr)"/>
+  <path class="branch" d="M398 464V523H430" marker-end="url(#arrSoft)"/>
+  <circle cx="398" cy="464" r="4" fill="#39565b"/>
+
+  <!-- Stage A -->
+  <g id="stage-a">
+    <rect class="condbox" x="430" y="205" width="350" height="205" rx="11"/>
+    <text class="stage" font-size="18px" x="454" y="234" fill="#56799d">STAGE A</text>
+    <text class="name" font-size="23px" x="454" y="271">Dual-modal CMAA</text>
+    <g transform="translate(456 294)">
+      <circle cx="12" cy="12" r="8" class="dotct"/>
+      <circle cx="38" cy="12" r="8" class="dotwsi"/>
+      <path class="branch" d="M58 12H82" marker-end="url(#arrSoft)"/>
+      <rect class="whitebox" x="91" y="-3" width="59" height="31" rx="5"/>
+      <text class="small" font-size="19px" x="120" y="18" text-anchor="middle">Q, K, V</text>
+      <path class="branch" d="M157 12H179" marker-end="url(#arrSoft)"/>
+      <rect x="187" y="-3" width="70" height="31" rx="5" fill="#dbe8f0" stroke="#6486a8" stroke-width="1.5"/>
+      <text class="small" font-size="19px" x="222" y="18" text-anchor="middle">Gate</text>
+    </g>
+    <path class="hair" d="M454 338H756"/>
+    <text class="body inksoft" font-size="19px" x="454" y="371">Cross-modal attention</text>
+    <text class="math" font-size="22px" x="736" y="373" text-anchor="end">c</text>
+    <path class="main" d="M780 307H830" marker-end="url(#arr)"/>
+  </g>
+
+  <!-- Anchor branch -->
+  <g id="anchor-branch">
+    <rect class="anchorbox" x="430" y="444" width="350" height="158" rx="11"/>
+    <text class="stage" font-size="18px" x="454" y="473" fill="#946f33">ANCHOR</text>
+    <g transform="translate(454 494)">
+      <rect class="whitebox" x="0" y="0" width="74" height="39" rx="6"/>
+      <text class="small" font-size="19px" x="37" y="25" text-anchor="middle">z_intra</text>
+      <path class="branch" d="M78 20H102" marker-end="url(#arrSoft)"/>
+      <rect class="whitebox" x="109" y="0" width="81" height="39" rx="6"/>
+      <text class="small" font-size="19px" x="149" y="25" text-anchor="middle">LN + Drop</text>
+      <path class="branch" d="M194 20H218" marker-end="url(#arrSoft)"/>
+      <rect class="whitebox" x="225" y="0" width="77" height="39" rx="6"/>
+      <text class="small" font-size="19px" x="263" y="25" text-anchor="middle">Linear</text>
+    </g>
+    <path class="branch" d="M717 534V566H628" marker-end="url(#arrSoft)"/>
+    <path class="branch" d="M492 534V566H596" marker-end="url(#arrSoft)"/>
+    <circle cx="612" cy="566" r="13" fill="#fff" stroke="#bd914d" stroke-width="2"/>
+    <text class="label" font-size="21px" x="612" y="573" text-anchor="middle">+</text>
+    <text class="math" font-size="22px" x="612" y="595" text-anchor="middle">z_anchor</text>
+    <path class="branch" d="M780 577H1127V365H1158" marker-end="url(#arrSoft)"/>
+  </g>
+
+  <!-- Conditional residual diffusion -->
+  <g id="diffusion">
+    <rect class="diffbox" x="830" y="205" width="280" height="205" rx="11"/>
+    <text class="stage" font-size="18px" x="854" y="234" fill="#5e6fa3">STAGE B</text>
+    <text class="name" font-size="23px" x="854" y="271">Residual diffusion</text>
+    <g transform="translate(854 294)">
+      <rect class="whitebox" x="0" y="0" width="56" height="37" rx="5"/>
+      <circle cx="13" cy="12" r="3" fill="#7483b4"/><circle cx="35" cy="10" r="3" fill="#b86d86"/>
+      <circle cx="25" cy="27" r="3" fill="#5e86a0"/>
+      <path class="branch" d="M62 18H80" marker-end="url(#arrSoft)"/>
+      <rect x="87" y="0" width="122" height="37" rx="6" fill="#dfe4f2" stroke="#7180b3" stroke-width="1.6"/>
+      <text class="small" font-size="19px" x="148" y="24" text-anchor="middle">CPD denoiser</text>
+      <path class="branch" d="M214 18H231" marker-end="url(#arrSoft)"/>
+      <rect x="235" y="2" width="8" height="31" rx="3" fill="#7180b3"/>
+      <rect x="247" y="8" width="8" height="25" rx="3" fill="#9ba6cd"/>
+      <rect x="259" y="4" width="8" height="29" rx="3" fill="#596ba4"/>
+    </g>
+    <path class="branch" d="M854 351H1085"/>
+    <text class="small inksoft" font-size="19px" x="854" y="380">FiLM · time embedding · attention</text>
+    <path class="main" d="M1110 307H1158" marker-end="url(#arr)"/>
+  </g>
+
+  <!-- Residual + anchor -->
+  <g id="feature-reconstruction">
+    <rect class="whitebox" x="1158" y="250" width="176" height="155" rx="11"/>
+    <text class="stage" font-size="18px" x="1180" y="278">FEATURE SUM</text>
+    <rect class="anchorbox" x="1180" y="296" width="61" height="34" rx="5"/>
+    <text class="small" font-size="19px" x="1210" y="318" text-anchor="middle">anchor</text>
+    <circle cx="1257" cy="313" r="12" fill="#fff" stroke="#849597" stroke-width="1.7"/>
+    <text class="label" font-size="21px" x="1257" y="320" text-anchor="middle">+</text>
+    <rect class="diffbox" x="1274" y="296" width="42" height="34" rx="5"/>
+    <text class="small" font-size="19px" x="1295" y="318" text-anchor="middle">r_hat</text>
+    <path class="hair" d="M1180 344H1312"/>
+    <text class="math" font-size="22px" x="1246" y="380" text-anchor="middle">z_gen</text>
+    <path class="main" d="M1334 327H1382" marker-end="url(#arr)"/>
+  </g>
+
+  <!-- Stage C -->
+  <g id="stage-c">
+    <rect class="fusionbox" x="1382" y="205" width="252" height="205" rx="11"/>
+    <text class="stage" font-size="18px" x="1404" y="234" fill="#397978">STAGE C</text>
+    <text class="name" font-size="23px" x="1404" y="271">3-modal CMAA</text>
+    <g transform="translate(1408 294)">
+      <circle cx="8" cy="9" r="6" class="dotct"/>
+      <circle cx="8" cy="26" r="6" class="dotwsi"/>
+      <circle cx="8" cy="43" r="6" class="dotpost"/>
+      <path class="branch" d="M21 26H42" marker-end="url(#arrSoft)"/>
+      <rect class="whitebox" x="48" y="7" width="72" height="38" rx="5"/>
+      <text class="small" font-size="19px" x="84" y="31" text-anchor="middle">QK / V,R</text>
+      <path class="branch" d="M125 26H144" marker-end="url(#arrSoft)"/>
+      <rect x="151" y="7" width="69" height="38" rx="5" fill="#d7eae7" stroke="#4b8988" stroke-width="1.5"/>
+      <text class="small" font-size="19px" x="185" y="31" text-anchor="middle">Gate</text>
+    </g>
+    <path class="hair" d="M1404 354H1612"/>
+    <text class="body inksoft" font-size="19px" x="1404" y="383">Score · softmax · sum</text>
+  <path class="main" d="M1634 307H1650" marker-end="url(#arr)"/>
+  </g>
+  <g id="output">
+    <rect class="outputbox" x="1650" y="229" width="86" height="155" rx="9"/>
+    <text class="stage" font-size="18px" x="1693" y="258" text-anchor="middle" fill="#66804d">CLASS</text>
+    <path class="hair" d="M1662 270H1724"/>
+    <text class="small" font-size="19px" x="1693" y="296" text-anchor="middle">AAH/AIS</text>
+    <text class="small" font-size="19px" x="1693" y="319" text-anchor="middle">MIA</text>
+    <text class="small" font-size="19px" x="1693" y="342" text-anchor="middle">IAC</text>
+  </g>
+
+  <!-- Direct feature skip paths into the three-token classifier -->
+  <path class="skipct" d="M397 279V170H1360V279H1382" marker-end="url(#arrSoft)"/>
+  <path class="skipwsi" d="M398 464H410V186H1348V296H1382" marker-end="url(#arrSoft)"/>
+  <circle cx="397" cy="279" r="4" fill="#728789"/>
+
+  <!-- Training-only residual target -->
+  <rect class="trainlane" x="42" y="712" width="1716" height="350" rx="14"/>
+  <text class="section" font-size="18px" x="68" y="751" fill="#8b6d39">TRAINING SUPERVISION</text>
+  <path class="hair" d="M68 769H1732"/>
+  <text class="small inksoft" font-size="19px" x="1730" y="751" text-anchor="end">Postoperative pathology is not an inference input</text>
+
+  <g id="postoperative-target">
+    <rect class="wsibox" x="76" y="827" width="244" height="132" rx="10"/>
+    <text class="stage" font-size="18px" x="98" y="856" fill="#a6506b">POST-OP WSI</text>
+    <g transform="translate(99 874)">
+      <rect x="8" y="6" width="46" height="54" rx="4" fill="#fff" stroke="#bd6b83" stroke-width="1.7"/>
+      <rect x="3" y="2" width="46" height="54" rx="4" fill="#f5dfe6" stroke="#bd6b83" stroke-width="1.7"/>
+      <rect x="0" y="0" width="46" height="54" rx="4" fill="#fffafb" stroke="#bd6b83" stroke-width="1.7"/>
+      <path d="M4 41C13 26 18 18 24 24C31 32 34 27 42 14V49H4Z" fill="#edc5d1"/>
+      <path d="M4 41C13 32 17 23 24 25C31 28 34 30 42 20" fill="none" stroke="#a6506b" stroke-width="1.8"/>
+    </g>
+    <path class="branch" d="M165 921H190" marker-end="url(#arrSoft)"/>
+    <text class="body" font-size="19px" x="201" y="913">TITAN</text>
+    <text class="small inksoft" font-size="19px" x="201" y="936">slide features</text>
+  </g>
+  <path class="learn" d="M320 893H368" marker-end="url(#arrLearn)"/>
+  <g id="pam">
+    <rect class="wsibox" x="378" y="827" width="224" height="132" rx="10"/>
+    <text class="stage" font-size="18px" x="400" y="856" fill="#a6506b">PAM</text>
+    <g transform="translate(406 880)">
+      <rect x="0" y="7" width="16" height="49" rx="3" fill="#e4b3c1"/>
+      <rect x="22" y="0" width="16" height="56" rx="3" fill="#bd6b83"/>
+      <rect x="44" y="15" width="16" height="41" rx="3" fill="#d48da1"/>
+    </g>
+    <path class="branch" d="M474 908H502" marker-end="url(#arrSoft)"/>
+    <rect class="whitebox" x="510" y="882" width="65" height="48" rx="6"/>
+    <text class="body" font-size="19px" x="542" y="912" text-anchor="middle">max</text>
+    <text class="small inksoft" font-size="19px" x="490" y="946" text-anchor="middle">pool</text>
+  </g>
+  <path class="learn" d="M602 893H657" marker-end="url(#arrLearn)"/>
+
+  <g id="residual-target">
+    <rect class="anchorbox" x="666" y="827" width="300" height="132" rx="10"/>
+    <text class="stage" font-size="18px" x="688" y="856" fill="#946f33">RESIDUAL TARGET</text>
+    <rect class="whitebox" x="692" y="878" width="76" height="39" rx="5"/>
+    <text class="small" font-size="19px" x="730" y="903" text-anchor="middle">z_post</text>
+    <circle cx="795" cy="898" r="14" fill="#fff" stroke="#bd914d" stroke-width="1.7"/>
+    <text class="label" font-size="21px" x="795" y="905" text-anchor="middle">−</text>
+    <rect class="whitebox" x="820" y="878" width="112" height="39" rx="5"/>
+    <text class="small" font-size="19px" x="876" y="903" text-anchor="middle">z_anchor</text>
+    <text class="math" font-size="22px" x="816" y="946" text-anchor="middle">r = z_post − z_anchor</text>
+  </g>
+  <path class="learn" d="M966 893H1024" marker-end="url(#arrLearn)"/>
+  <g id="diffusion-training">
+    <rect class="diffbox" x="1034" y="827" width="294" height="132" rx="10"/>
+    <text class="stage" font-size="18px" x="1056" y="856" fill="#5e6fa3">DIFFUSION TRAINING</text>
+    <g transform="translate(1061 881)">
+      <rect class="whitebox" x="0" y="0" width="64" height="40" rx="5"/>
+      <text class="small" font-size="19px" x="32" y="26" text-anchor="middle">r_t</text>
+      <path class="branch" d="M68 20H89" marker-end="url(#arrSoft)"/>
+      <rect x="96" y="0" width="112" height="40" rx="6" fill="#dfe4f2" stroke="#7180b3" stroke-width="1.5"/>
+      <text class="small" font-size="19px" x="152" y="26" text-anchor="middle">CPD</text>
+      <path class="branch" d="M212 20H235" marker-end="url(#arrSoft)"/>
+      <text class="math" font-size="22px" x="250" y="27" text-anchor="middle">ε / v</text>
+    </g>
+    <text class="small inksoft" font-size="19px" x="1181" y="946" text-anchor="middle">noise / velocity + feature loss</text>
+  </g>
+
+  <path class="learn" d="M1328 893H1390" marker-end="url(#arrLearn)"/>
+  <g id="learned-model">
+    <rect class="whitebox" x="1400" y="827" width="298" height="132" rx="10"/>
+    <text class="stage" font-size="18px" x="1422" y="856">TRAINING OBJECTIVE</text>
+    <text class="body" font-size="19px" x="1422" y="895">Predict ε / v</text>
+    <text class="small inksoft" font-size="19px" x="1422" y="925">Reconstruct z_post feature</text>
+    <g transform="translate(1634 876)">
+      <rect x="0" y="0" width="12" height="43" rx="3" fill="#7d8cc0"/>
+      <rect x="18" y="8" width="12" height="35" rx="3" fill="#9ba8cd"/>
+      <rect x="36" y="3" width="12" height="40" rx="3" fill="#6376ad"/>
+    </g>
+  </g>
+</svg>
