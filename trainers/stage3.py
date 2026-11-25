@@ -6,7 +6,7 @@ Stage-3：最终三模态融合分类（CMAA）。
     Anchor + 扩散模型（Stage-2，冻结）  -> 伪术后病理特征 x0_gen = z_anchor + r̂ [B,m]
     CMAA.fusion([CT, 冰冻 WSI, x0_gen]) -> logits（CMAA 由 --fusion_ckpt 初始化）
 
-只训练 CMAA；推理（验证 / 测试）时不需要真实术后病理，术后特征由扩散模型从术前 / 术中信息采样生成。
+只训练 CMAA 和可选的生成残差门控；推理时不需要真实术后病理，术后特征由扩散模型采样生成。
 
     python train.py stage3 --stage2_ckpt <stage2_run> --stage1_ckpt <stage1_run> --fusion_ckpt <trimodal_run> ...
 """
@@ -18,6 +18,7 @@ from typing import Optional
 import torch
 import torch.nn as nn
 import torch.optim as optim
+import torch.nn.functional as F
 from tqdm import tqdm
 
 from config.configs import DiffusionConfig
@@ -32,11 +33,40 @@ from utils.pipeline import (
     save_kfold_summary, trainable_params,
 )
 from utils.utils import (
-    FocalCrossEntropyLoss, _maybe_save_topk, compute_epoch_metrics_macro, ensure_finite, freeze_module,
+    _maybe_save_topk, compute_epoch_metrics_macro, ensure_finite, freeze_module,
     sanitize_logits_for_metrics, save_epoch_metrics, set_seed, update_epoch_buffers,
 )
 
-criterion = FocalCrossEntropyLoss()
+criterion = None
+
+
+class Stage3ClassificationLoss(nn.Module):
+    def __init__(self, loss_type="focal", focal_gamma=2.0, focal_mix_weight=0.5,
+                 class_weights=None, label_smoothing=0.0):
+        super().__init__()
+        self.loss_type = loss_type
+        self.focal_gamma = focal_gamma
+        self.focal_mix_weight = focal_mix_weight
+        self.label_smoothing = label_smoothing
+        self.register_buffer("class_weights", class_weights)
+
+    def forward(self, logits, targets):
+        if targets.ndim == 2:
+            targets = targets.argmax(dim=-1)
+        ce = F.cross_entropy(
+            logits, targets, reduction="none", label_smoothing=self.label_smoothing
+        )
+        if self.class_weights is not None:
+            sample_weights = self.class_weights[targets]
+            ce = ce * sample_weights
+        ce_loss = ce.mean()
+        if self.loss_type == "cross_entropy":
+            return ce_loss
+
+        focal_loss = (((1 - torch.exp(-ce)) ** self.focal_gamma) * ce).mean()
+        if self.loss_type == "focal":
+            return focal_loss
+        return self.focal_mix_weight * focal_loss + (1 - self.focal_mix_weight) * ce_loss
 
 
 class GeneratedResidualGate(nn.Module):
@@ -72,7 +102,7 @@ def stage2_ddim_steps(stage2_ckpt: Optional[str]) -> int:
 
 
 def set_stage3_train_mode(model: nn.Module):
-    """只训练 CMAA，其余模块保持 eval。"""
+    """只训练 Stage-3 融合模块与启用的生成残差门控。"""
     model.train()
     model.stage_a.eval()
     model.diff.eval()
@@ -228,6 +258,14 @@ def add_args(p):
                    help="训练时每个样本以该概率随机去掉部分模态")
     p.add_argument("--gate_init", type=float, default=0.9,
                    help="生成残差门控的初始强度，范围 (0, 1)")
+    p.add_argument("--disable_residual_gate", action="store_true",
+                   help="消融对照：直接使用扩散生成的术后特征")
+    p.add_argument("--loss_type", choices=("focal", "cross_entropy", "mixed"), default="focal")
+    p.add_argument("--focal_gamma", type=float, default=2.0)
+    p.add_argument("--focal_mix_weight", type=float, default=0.5,
+                   help="mixed 模式下 Focal Loss 的权重，CE 权重为 1 - focal_mix_weight")
+    p.add_argument("--class_weight_power", type=float, choices=(0.0, 0.5, 1.0), default=0.0,
+                   help="按训练折类别频率加权：0 不加权，0.5 逆平方根，1 逆频率")
     p.add_argument("--label_smoothing", type=float, default=0.0)
     add_fusion_args(p)
     p.add_argument("--n_val_samples", type=int, default=5,
@@ -244,7 +282,10 @@ def run(args):
     global criterion
     device = "cuda" if torch.cuda.is_available() else "cpu"
     set_seed(args.seed if getattr(args, "train_seed", None) is None else args.train_seed)   # --train_seed 只影响训练随机性
-    criterion = FocalCrossEntropyLoss(label_smoothing=args.label_smoothing)
+    if not 0 <= args.focal_mix_weight <= 1:
+        raise ValueError("--focal_mix_weight must be in [0, 1]")
+    if args.focal_gamma < 0:
+        raise ValueError("--focal_gamma must be non-negative")
 
     full_ds = build_bimodal_dataset(args.excel, args.wsi_dir)
     mask_manager = LoadedFixedMaskManager(mask_file=args.stage1_mask_file, expected_len=len(full_ds),
@@ -259,6 +300,23 @@ def run(args):
                                                                         args.log_dir, args.folds):
         train_loader, val_loader = make_loaders(full_ds, train_idx, val_idx, collate_fn, args.num_workers,
                                                 batch_size=args.batch_size)
+        class_weights = None
+        if args.class_weight_power > 0:
+            class_counts = full_ds.y[train_idx].sum(dim=0).float().to(device)
+            if (class_counts <= 0).any():
+                raise ValueError(f"Fold {fold_id} training split is missing a class")
+            frequencies = class_counts / class_counts.sum()
+            class_weights = frequencies.pow(-args.class_weight_power)
+            class_weights = class_weights / class_weights.mean()
+        criterion = Stage3ClassificationLoss(
+            loss_type=args.loss_type,
+            focal_gamma=args.focal_gamma,
+            focal_mix_weight=args.focal_mix_weight,
+            class_weights=class_weights,
+            label_smoothing=args.label_smoothing,
+        ).to(device)
+        print(f"[Stage-3 Loss] type={args.loss_type}, gamma={args.focal_gamma}, "
+              f"focal_mix={args.focal_mix_weight}, class_weight_power={args.class_weight_power}")
         stage2_ckpt = resolve_fold_ckpt(args.stage2_ckpt, fold_id)
         stage1_ckpt = resolve_fold_ckpt(args.stage1_ckpt, fold_id)
 
@@ -282,6 +340,7 @@ def run(args):
         model.generated_residual_gate = GeneratedResidualGate(
             model.cfg.m, initial_strength=args.gate_init
         ).to(device)
+        model.generated_residual_gate.enabled = not args.disable_residual_gate
         load_stage_a_from_stage1_ckpt(model, stage1_ckpt or stage2_ckpt, device=device)
         load_diff_from_stage2_ckpt(model, stage2_ckpt, device=device)   # 含扩散 mean/std buffer 与 Anchor
         load_titanagg_from_ckpt(model, resolve_fold_ckpt(args.agg_ckpt, fold_id), device=device)
@@ -313,7 +372,8 @@ def run(args):
         freeze_module(model.gen_classifier)
         optimizer = optim.AdamW(build_param_groups([
             ("cmaa", model.cmaa, args.lr),
-            ("generated_residual_gate", model.generated_residual_gate, args.lr),
+            ("generated_residual_gate", model.generated_residual_gate,
+             0.0 if args.disable_residual_gate else args.lr),
             ("stage_a", model.stage_a, 0.0),
             ("diff", model.diff, 0.0),
         ], args.weight_decay))
@@ -335,7 +395,13 @@ def run(args):
             ckpt_payload = {"epoch": epoch, "val_acc": float(val_stats["acc"]), "model": model.state_dict(),
                             "stage1_ckpt": stage1_ckpt, "stage2_ckpt": stage2_ckpt,
                             "stage1_mask_file": args.stage1_mask_file, "train_ddim_steps": steps,
-                            "n_val_samples": args.n_val_samples, **fusion_arch(vars(fold_args))}
+                            "n_val_samples": args.n_val_samples,
+                            "loss_type": args.loss_type, "focal_gamma": args.focal_gamma,
+                            "focal_mix_weight": args.focal_mix_weight,
+                            "class_weight_power": args.class_weight_power,
+                            "gate_init": args.gate_init,
+                            "residual_gate_enabled": model.generated_residual_gate.enabled,
+                            **fusion_arch(vars(fold_args))}
             _maybe_save_topk(ckpt_dir, args.topk, topk_ckpts, epoch, float(val_stats["acc"]), ckpt_payload)
 
         print(f"[Fold {fold_id}] Best Val Acc = {best.acc:.4f}")
@@ -343,4 +409,7 @@ def run(args):
 
     save_kfold_summary(args.log_dir, fold_best_results,
                        stage1_ckpt_template=args.stage1_ckpt, stage2_ckpt_template=args.stage2_ckpt,
-                       stage1_mask_file=args.stage1_mask_file, lr=args.lr, n_val_samples=args.n_val_samples)
+                       stage1_mask_file=args.stage1_mask_file, lr=args.lr, n_val_samples=args.n_val_samples,
+                       loss_type=args.loss_type, focal_gamma=args.focal_gamma,
+                       focal_mix_weight=args.focal_mix_weight, class_weight_power=args.class_weight_power,
+                       gate_init=args.gate_init, residual_gate_enabled=not args.disable_residual_gate)
