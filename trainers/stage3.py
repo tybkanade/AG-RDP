@@ -96,6 +96,16 @@ class GeneratedResidualGate(nn.Module):
         return anchor_feat + strength * residual
 
 
+class AblationClassifier(nn.Module):
+    """Small classifier used when a fusion module is intentionally removed."""
+    def __init__(self, feature_dim: int, num_classes: int = N_CLASSES):
+        super().__init__()
+        self.net = nn.Sequential(nn.LayerNorm(feature_dim), nn.Linear(feature_dim, num_classes))
+
+    def forward(self, x):
+        return self.net(x.float())
+
+
 def stage2_ddim_steps(stage2_ckpt: Optional[str]) -> int:
     """Stage-2 checkpoint 中记录的 train_ddim_steps（采样步数须与 Stage-2 训练一致）。"""
     if not stage2_ckpt or not os.path.isfile(stage2_ckpt):
@@ -153,7 +163,7 @@ def load_fusion_from_ckpt(model, ckpt_path: Optional[str], device="cuda"):
 
 @torch.no_grad()
 def build_stage3_features(model, CT, WSI_intra_feat, modality_mask, sample_steps: int,
-                          n_samples: int = 1):
+                          n_samples: int = 1, ablation_mode: str = "full"):
     """
     Stage-A + 扩散采样（不求梯度）。
     返回 CT_feat, WSI_feat, [x0_gen × n_samples]（均 [B,m]）与三模态 mask [B,3]
@@ -161,16 +171,25 @@ def build_stage3_features(model, CT, WSI_intra_feat, modality_mask, sample_steps
     Stage-A 只算一次，扩散模型以同一 condition 独立采样 n_samples 次。
     """
     stage_a_out = model._forward_first(CT=CT, WSI_intra_feat=WSI_intra_feat, modality_mask=modality_mask)
-    x0_out = model.sample_post(stage_a_out, sample_steps, n_samples=n_samples)
+    if ablation_mode == "anchor_only":
+        if model.anchor is None:
+            raise RuntimeError("anchor_only requires an Anchor-enabled Stage-2 checkpoint")
+        anchor = model._anchor_base(stage_a_out)
+        x0_out = [anchor] * n_samples if n_samples > 1 else anchor
+    else:
+        x0_out = model.sample_post(stage_a_out, sample_steps, n_samples=n_samples)
     x0_gen = [x0_out] if isinstance(x0_out, torch.Tensor) else x0_out
     fusion_mask = generated_fusion_mask(stage_a_out["modality_mask"])
     anchor_feat = model._anchor_base(stage_a_out)
+    if anchor_feat is None:
+        anchor_feat = torch.zeros_like(x0_gen[0])
     return (stage_a_out["CT_feature_flat"], stage_a_out["WSI_feature_flat"],
             anchor_feat, x0_gen, fusion_mask)
 
 
 def run_epoch_stage3(model, loader, mask_manager, device, epoch, log_dir, sample_steps, optimizer=None,
-                     n_val_samples=1, split=None, modality_dropout=0.0):
+                     n_val_samples=1, split=None, modality_dropout=0.0, ablation_mode="full",
+                     ablation_classifier=None):
     """
     optimizer 为 None 时为验证。Stage-A / 扩散冻结，no_grad 采样 x0_gen 后训练 CMAA。
     验证时 x0_gen 采样 n_val_samples 次，对融合后的 softmax 概率取平均；不使用真实术后 WSI。
@@ -199,7 +218,8 @@ def run_epoch_stage3(model, loader, mask_manager, device, epoch, log_dir, sample
 
             n = 1 if train else max(1, n_val_samples)
             CT_feat, WSI_feat, anchor_feat, x0_gens, fusion_mask = build_stage3_features(
-                model, CT_in, intra_in, modality_mask, sample_steps, n_samples=n)
+                model, CT_in, intra_in, modality_mask, sample_steps, n_samples=n,
+                ablation_mode=ablation_mode)
             x0_gens = [
                 model.generated_residual_gate(CT_feat, WSI_feat, anchor_feat, x0_gen)
                 for x0_gen in x0_gens
@@ -207,7 +227,10 @@ def run_epoch_stage3(model, loader, mask_manager, device, epoch, log_dir, sample
             if train and modality_dropout > 0:
                 fusion_mask = random_modality_drop(fusion_mask, modality_dropout)
             with ac_ctx:
-                if n == 1:
+                if ablation_mode in ("direct_generated", "direct_anchor"):
+                    source = x0_gens[0] if ablation_mode == "direct_generated" else anchor_feat
+                    logits = ablation_classifier(source)
+                elif n == 1:
                     logits = model.cmaa.fusion(CT_feat, WSI_feat, x0_gens[0],
                                                modality_mask=fusion_mask)["logits"]
                 else:
@@ -263,6 +286,8 @@ def add_args(p):
                    help="生成残差门控的初始强度，范围 (0, 1)")
     p.add_argument("--disable_residual_gate", action="store_true",
                    help="消融对照：直接使用扩散生成的术后特征")
+    p.add_argument("--ablation_mode", choices=("full", "no_anchor", "anchor_only",
+                   "fusion_concat", "direct_generated", "direct_anchor"), default="full")
     p.add_argument("--loss_type", choices=("focal", "cross_entropy", "mixed"), default="focal")
     p.add_argument("--focal_gamma", type=float, default=2.0)
     p.add_argument("--focal_mix_weight", type=float, default=0.5,
@@ -335,8 +360,10 @@ def run(args):
         if evaluation_path:
             evaluation_ckpt = torch.load(evaluation_path, map_location="cpu", weights_only=False)
             vars(fold_args).update(fusion_arch(evaluation_ckpt))
-        elif fusion_path:
+        elif fusion_path and args.ablation_mode != "fusion_concat":
             vars(fold_args).update(fusion_arch(torch.load(fusion_path, map_location="cpu", weights_only=False)))
+        if args.ablation_mode == "fusion_concat":
+            fold_args.fusion_type = "concat"
         model = build_model(fold_args, fold_id, device)
         if not 0.0 < args.gate_init < 1.0:
             raise ValueError("--gate_init must be between 0 and 1")
@@ -347,8 +374,12 @@ def run(args):
         load_stage_a_from_stage1_ckpt(model, stage1_ckpt or stage2_ckpt, device=device)
         load_diff_from_stage2_ckpt(model, stage2_ckpt, device=device)   # 含扩散 mean/std buffer 与 Anchor
         load_titanagg_from_ckpt(model, resolve_fold_ckpt(args.agg_ckpt, fold_id), device=device)
-        if evaluation_ckpt is None:
+        if evaluation_ckpt is None and args.ablation_mode != "fusion_concat":
             load_fusion_from_ckpt(model, fusion_path, device=device)
+        if args.ablation_mode == "no_anchor":
+            model.anchor = None
+        if args.ablation_mode in ("direct_generated", "direct_anchor"):
+            model.ablation_classifier = AblationClassifier(model.cfg.m, N_CLASSES).to(device)
 
         if evaluation_ckpt is not None:
             sd = evaluation_ckpt["model"]
@@ -373,10 +404,13 @@ def run(args):
 
         freeze_module(model.TitanAgg)
         freeze_module(model.gen_classifier)
+        ablation_head = getattr(model, "ablation_classifier", None)
         optimizer = optim.AdamW(build_param_groups([
             ("cmaa", model.cmaa, args.lr),
             ("generated_residual_gate", model.generated_residual_gate,
              0.0 if args.disable_residual_gate else args.lr),
+            ("ablation_classifier", ablation_head, args.lr) if ablation_head is not None else
+            ("ablation_classifier", nn.Identity(), 0.0),
             ("stage_a", model.stage_a, 0.0),
             ("diff", model.diff, 0.0),
         ], args.weight_decay))
@@ -388,9 +422,13 @@ def run(args):
             print(f"\n========== Epoch {epoch}/{args.epochs} ==========")
             train_stats = run_epoch_stage3(model, train_loader, mask_manager, device, epoch, fold_dir,
                                            sample_steps=steps, optimizer=optimizer,
-                                           modality_dropout=args.modality_dropout)
+                                           modality_dropout=args.modality_dropout,
+                                           ablation_mode=args.ablation_mode,
+                                           ablation_classifier=ablation_head)
             val_stats = run_epoch_stage3(model, val_loader, mask_manager, device, epoch, fold_dir,
-                                         sample_steps=steps, n_val_samples=args.n_val_samples)
+                                         sample_steps=steps, n_val_samples=args.n_val_samples,
+                                         ablation_mode=args.ablation_mode,
+                                         ablation_classifier=ablation_head)
             scheduler.step()
             print_epoch(epoch, train_stats, val_stats)
             best.update(val_stats)
@@ -415,4 +453,5 @@ def run(args):
                        stage1_mask_file=args.stage1_mask_file, lr=args.lr, n_val_samples=args.n_val_samples,
                        loss_type=args.loss_type, focal_gamma=args.focal_gamma,
                        focal_mix_weight=args.focal_mix_weight, class_weight_power=args.class_weight_power,
-                       gate_init=args.gate_init, residual_gate_enabled=not args.disable_residual_gate)
+                       gate_init=args.gate_init, residual_gate_enabled=not args.disable_residual_gate,
+                       ablation_mode=args.ablation_mode)
