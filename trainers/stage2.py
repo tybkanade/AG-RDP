@@ -166,7 +166,7 @@ def train_one_epoch_stage2(model, loader, optimizer_diff, optimizer_cls, mask_ma
 
 @torch.no_grad()
 def validate_one_epoch_stage2(model, loader, mask_manager, device, epoch, log_dir, sample_steps=100, split="val",
-                              kd=None):
+                              kd=None, feature_export_dir=None, fold_id=None, sample_ids=None):
     """
     DDIM 采样 x0_gen 并用 gen_classifier 分类。
     kd 不为空时另算 teacher_gen（冻结教师 + 生成术后特征），--select_metric teacher 时返回的主指标换成它。
@@ -174,6 +174,7 @@ def validate_one_epoch_stage2(model, loader, mask_manager, device, epoch, log_di
     model.eval()
     buf = {"y_true": [], "y_pred": [], "proba": []}
     tbuf = {"y_true": [], "y_pred": [], "proba": []}
+    exported = {"x0_real": [], "x0_gen": [], "x0_frozen": [], "y": [], "case_ids": []}
     ac_ctx = autocast_ctx(device)
     teacher = kd["teacher"] if kd is not None else None
 
@@ -185,6 +186,14 @@ def validate_one_epoch_stage2(model, loader, mask_manager, device, epoch, log_di
         with ac_ctx:
             out = model.inference_stage2(CT=CT_in, WSI_intra_feat=intra_in,
                                          steps=sample_steps, modality_mask=modality_mask)
+            if feature_export_dir:
+                real_wsi = model.TitanAgg(post_wsi_features(batch, device))[1].squeeze(1)
+                exported["x0_real"].append(real_wsi.float().cpu())
+                exported["x0_gen"].append(out["x0_gen"].float().cpu())
+                exported["x0_frozen"].append(out["WSI_feature_flat"].float().cpu())
+                exported["y"].append(y_1h.float().cpu())
+                indexes = batch["__sample_index__"].tolist()
+                exported["case_ids"].extend(sample_ids[index] for index in indexes)
         update_epoch_buffers(buf, sanitize_logits_for_metrics(out["logits"]), y_1h)
         if teacher is not None:
             with ac_ctx:
@@ -199,6 +208,25 @@ def validate_one_epoch_stage2(model, loader, mask_manager, device, epoch, log_di
         if kd["args"].select_metric == "teacher":
             metrics = tm
     save_epoch_metrics(log_dir, split, epoch, metrics)
+    if feature_export_dir:
+        from pathlib import Path
+        import os
+
+        fold_dir = Path(feature_export_dir) / f"fold_{fold_id}"
+        fold_dir.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "fold": int(fold_id),
+            "epoch": int(epoch),
+            "x0_real": torch.cat(exported["x0_real"], dim=0),
+            "x0_gen": torch.cat(exported["x0_gen"], dim=0),
+            "x0_frozen": torch.cat(exported["x0_frozen"], dim=0),
+            "y": torch.cat(exported["y"], dim=0),
+            "case_ids": exported["case_ids"],
+        }
+        target = fold_dir / f"epoch_{epoch:03d}.pt"
+        temporary = target.with_suffix(".pt.tmp")
+        torch.save(payload, temporary)
+        os.replace(temporary, target)
     return metrics
 
 
@@ -233,6 +261,8 @@ def add_args(p):
     p.add_argument("--wsi_dir", default=INTRA_WSI_DIR)
     p.add_argument("--post_wsi_root", default=POST_WSI_ROOT)
     p.add_argument("--log_dir", required=True)
+    p.add_argument("--feature_export_dir", default=None,
+                   help="可选：逐 epoch 导出 held-out 折的真实术后、生成术后和冰冻 WSI 特征")
     p.add_argument("--stage1_ckpt", default=STAGE1_RUN,
                    help="Stage-1 checkpoint：k 折运行根目录（按折取最优）/ 含 {fold_id} 的模板 / 具体文件（所有折共用）")
     p.add_argument("--stage1_mask_file", default=STAGE1_MASK_FILE, help="Stage-1 保存的 fixed_missing_masks.pt")
@@ -327,7 +357,9 @@ def run(args):
             if kd is not None and kd["n"]:
                 write_kd_row(fold_dir, "train", epoch, {k: v / kd["n"] for k, v in kd["sum"].items()})
             val_stats = validate_one_epoch_stage2(model, val_loader, mask_manager, device, epoch, fold_dir,
-                                                  sample_steps=args.val_sample_steps, kd=kd)
+                                                  sample_steps=args.val_sample_steps, kd=kd,
+                                                  feature_export_dir=args.feature_export_dir,
+                                                  fold_id=fold_id, sample_ids=sample_keys(full_ds))
             print_epoch(epoch, train_stats, val_stats)
             best.update(val_stats)
 
