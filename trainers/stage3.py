@@ -205,7 +205,7 @@ def run_epoch_stage3(model, loader, mask_manager, device, epoch, log_dir, sample
 
     total_loss = 0.0
     buf = {"y_true": [], "y_pred": [], "proba": []}
-    importance = {"weights": [], "labels": [], "case_ids": []}
+    importance = {"weights": [], "z_anchor": [], "labels": [], "case_ids": []}
     ac_ctx = autocast_ctx(device)
 
     with torch.set_grad_enabled(train):
@@ -252,6 +252,7 @@ def run_epoch_stage3(model, loader, mask_manager, device, epoch, log_dir, sample
                 if batch_importance is None:
                     raise RuntimeError("CMAA returned no modality weights for importance export")
                 importance["weights"].append(batch_importance.float().cpu())
+                importance["z_anchor"].append(anchor_feat.float().cpu())
                 importance["labels"].append(y_idx.cpu())
                 indexes = batch["__sample_index__"].tolist()
                 importance["case_ids"].extend(sample_ids[index] for index in indexes)
@@ -282,6 +283,7 @@ def run_epoch_stage3(model, loader, mask_manager, device, epoch, log_dir, sample
             "fold": int(target.stem.split("_")[-1]),
             "modality_names": ["CT", "Frozen-section WSI", "Generated postoperative WSI"],
             "modality_weights": torch.cat(importance["weights"], dim=0),
+            "z_anchor": torch.cat(importance["z_anchor"], dim=0),
             "y": torch.cat(importance["labels"], dim=0),
             "case_ids": importance["case_ids"],
         }
