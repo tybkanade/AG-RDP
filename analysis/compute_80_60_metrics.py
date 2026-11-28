@@ -49,7 +49,7 @@ def read_pt(path: Path) -> dict:
     return torch.load(path, map_location="cpu", weights_only=False)
 
 
-def collect_mmd(feature_root: Path, modality_root: Path, output_root: Path):
+def collect_mmd(feature_root: Path, output_root: Path):
     fold_rows = []
     bandwidths = {}
     sample_counts = {}
@@ -61,16 +61,11 @@ def collect_mmd(feature_root: Path, modality_root: Path, output_root: Path):
         if epoch_files != expected_epochs:
             raise FileNotFoundError(f"Fold {fold} must have one feature file for every epoch 1-40")
 
-        importance = read_pt(modality_root / f"fold_{fold}.pt")
-        anchor = importance["z_anchor"].float()
-        case_ids = importance["case_ids"]
-        labels = importance["y"].long()
         first = read_pt(epoch_files[0])
         real = first["x0_real"].float()
-        if first["case_ids"] != case_ids:
-            raise ValueError(f"Case order differs between Stage-2 features and fold {fold} modality export")
-        if not torch.equal(first["y"].argmax(dim=-1), labels):
-            raise ValueError(f"Labels differ between Stage-2 features and fold {fold} modality export")
+        case_ids = first["case_ids"]
+        labels = first["y"].long()
+        anchor = first["z_anchor"].float()
         if anchor.shape != real.shape:
             raise ValueError(f"Anchor and real features have mismatched shapes in fold {fold}")
 
@@ -82,7 +77,7 @@ def collect_mmd(feature_root: Path, modality_root: Path, output_root: Path):
 
         for epoch, path in enumerate(epoch_files, start=1):
             current = read_pt(path)
-            if current["case_ids"] != case_ids or not torch.equal(current["y"].argmax(dim=-1), labels):
+            if current["case_ids"] != case_ids or not torch.equal(current["y"], labels):
                 raise ValueError(f"Fold {fold}, epoch {epoch} case order or labels changed")
             if not torch.allclose(current["x0_real"].float(), real, rtol=1e-5, atol=1e-6):
                 raise ValueError(f"Fold {fold}, epoch {epoch} real targets differ from epoch 1")
@@ -157,10 +152,13 @@ def main():
     parser.add_argument("--feature-root", type=Path, required=True)
     parser.add_argument("--modality-root", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--panels", choices=("both", "mmd", "modality"), default="both")
     args = parser.parse_args()
     args.output_dir.mkdir(parents=True, exist_ok=True)
-    collect_mmd(args.feature_root, args.modality_root, args.output_dir)
-    collect_modality_weights(args.modality_root, args.output_dir)
+    if args.panels in ("both", "mmd"):
+        collect_mmd(args.feature_root, args.output_dir)
+    if args.panels in ("both", "modality"):
+        collect_modality_weights(args.modality_root, args.output_dir)
 
 
 if __name__ == "__main__":

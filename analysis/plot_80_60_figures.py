@@ -136,11 +136,14 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--data-dir", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--panels", choices=("both", "mmd", "modality"), default="both")
     args = parser.parse_args()
     args.output_dir.mkdir(parents=True, exist_ok=True)
     configure_plot_style()
-    plot_mmd(args.data_dir / "mmd_summary.csv", args.output_dir)
-    plot_modality_importance(args.data_dir / "modality_importance_summary.csv", args.output_dir)
+    if args.panels in ("both", "mmd"):
+        plot_mmd(args.data_dir / "mmd_summary.csv", args.output_dir)
+    if args.panels in ("both", "modality"):
+        plot_modality_importance(args.data_dir / "modality_importance_summary.csv", args.output_dir)
 
 
 if __name__ == "__main__":
