@@ -189,7 +189,7 @@ def build_stage3_features(model, CT, WSI_intra_feat, modality_mask, sample_steps
 
 def run_epoch_stage3(model, loader, mask_manager, device, epoch, log_dir, sample_steps, optimizer=None,
                      n_val_samples=1, split=None, modality_dropout=0.0, ablation_mode="full",
-                     ablation_classifier=None):
+                     ablation_classifier=None, importance_export_path=None, sample_ids=None):
     """
     optimizer 为 None 时为验证。Stage-A / 扩散冻结，no_grad 采样 x0_gen 后训练 CMAA。
     验证时 x0_gen 采样 n_val_samples 次，对融合后的 softmax 概率取平均；不使用真实术后 WSI。
@@ -205,6 +205,7 @@ def run_epoch_stage3(model, loader, mask_manager, device, epoch, log_dir, sample
 
     total_loss = 0.0
     buf = {"y_true": [], "y_pred": [], "proba": []}
+    importance = {"weights": [], "labels": [], "case_ids": []}
     ac_ctx = autocast_ctx(device)
 
     with torch.set_grad_enabled(train):
@@ -226,19 +227,34 @@ def run_epoch_stage3(model, loader, mask_manager, device, epoch, log_dir, sample
             ]
             if train and modality_dropout > 0:
                 fusion_mask = random_modality_drop(fusion_mask, modality_dropout)
+            batch_importance = None
             with ac_ctx:
                 if ablation_mode in ("direct_generated", "direct_anchor"):
                     source = x0_gens[0] if ablation_mode == "direct_generated" else anchor_feat
                     logits = ablation_classifier(source)
                 elif n == 1:
-                    logits = model.cmaa.fusion(CT_feat, WSI_feat, x0_gens[0],
-                                               modality_mask=fusion_mask)["logits"]
+                    fusion_out = model.cmaa.fusion(CT_feat, WSI_feat, x0_gens[0],
+                                                   modality_mask=fusion_mask)
+                    logits = fusion_out["logits"]
+                    batch_importance = fusion_out["modal_alpha_ct_intra_post"]
                 else:
-                    prob = torch.stack([
-                        model.cmaa.fusion(CT_feat, WSI_feat, x0, modality_mask=fusion_mask)["logits"]
-                        .float().softmax(dim=-1) for x0 in x0_gens]).mean(0)
+                    fusion_outs = [model.cmaa.fusion(CT_feat, WSI_feat, x0,
+                                                     modality_mask=fusion_mask) for x0 in x0_gens]
+                    prob = torch.stack([out["logits"].float().softmax(dim=-1)
+                                        for out in fusion_outs]).mean(0)
                     logits = prob.clamp_min(1e-8).log()
+                    batch_importance = torch.stack([
+                        out["modal_alpha_ct_intra_post"] for out in fusion_outs
+                    ]).mean(0)
                 loss = criterion(logits, y_idx)
+
+            if importance_export_path:
+                if batch_importance is None:
+                    raise RuntimeError("CMAA returned no modality weights for importance export")
+                importance["weights"].append(batch_importance.float().cpu())
+                importance["labels"].append(y_idx.cpu())
+                indexes = batch["__sample_index__"].tolist()
+                importance["case_ids"].extend(sample_ids[index] for index in indexes)
 
             if train:
                 if not ensure_finite("logits", logits) or not ensure_finite("loss", loss):
@@ -256,6 +272,22 @@ def run_epoch_stage3(model, loader, mask_manager, device, epoch, log_dir, sample
     metrics["loss"] = total_loss / n
     metrics["cls_loss"] = total_loss / n
     save_epoch_metrics(log_dir, split, epoch, metrics)
+    if importance_export_path:
+        from pathlib import Path
+        import os
+
+        target = Path(importance_export_path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "fold": int(target.stem.split("_")[-1]),
+            "modality_names": ["CT", "Frozen-section WSI", "Generated postoperative WSI"],
+            "modality_weights": torch.cat(importance["weights"], dim=0),
+            "y": torch.cat(importance["labels"], dim=0),
+            "case_ids": importance["case_ids"],
+        }
+        temporary = target.with_suffix(target.suffix + ".tmp")
+        torch.save(payload, temporary)
+        os.replace(temporary, target)
     return metrics
 
 
@@ -272,6 +304,8 @@ def add_args(p):
     p.add_argument("--fusion_ckpt", default=None, help="CMAA 初始化权重（train.py trimodal 的结果，写法同上）")
     p.add_argument("--eval_ckpt", default=None,
                    help="只评估：加载该 Stage-3 checkpoint（写法同上），在 test 折上评估一次，不训练")
+    p.add_argument("--importance_export_dir", default=None,
+                   help="只评估时导出 held-out 病例的 CMAA 模态权重")
     p.add_argument("--x0_stats_root", default=X0_STATS_ROOT,
                    help="扩散 x0 统计（会被 Stage-2 checkpoint 中保存的值覆盖）")
     p.add_argument("--epochs", type=int, default=40)
@@ -396,8 +430,12 @@ def run(args):
                 print("[Stage-3] legacy checkpoint detected; residual gate disabled")
             print(f"[Stage-3] eval only: {evaluation_path}")
             set_seed(args.seed)
+            importance_path = (os.path.join(args.importance_export_dir, f"fold_{fold_id}.pt")
+                               if args.importance_export_dir else None)
             te = run_epoch_stage3(model, val_loader, mask_manager, device, 0, fold_dir, sample_steps=steps,
-                                  n_val_samples=args.n_val_samples, split="eval")
+                                  n_val_samples=args.n_val_samples, split="eval",
+                                  importance_export_path=importance_path,
+                                  sample_ids=sample_keys(full_ds))
             print(f"[Fold {fold_id}] Test Acc = {te['acc']:.4f}")
             fold_best_results.append(best_stats(te))
             continue
