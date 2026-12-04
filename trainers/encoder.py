@@ -18,7 +18,7 @@ from tqdm import tqdm
 from config.paths import EXCEL_CT, CT_NPY_DIR
 from utils.pipeline import (
     CLASS_NAMES, N_CLASSES, build_warmup_cosine, iter_folds,
-    final_stats, make_loaders, print_epoch, save_kfold_summary,
+    make_loaders, print_epoch, save_run_config,
 )
 from utils.utils import (
     FocalCrossEntropyLoss, compute_epoch_metrics_macro, save_last_ckpt, save_epoch_metrics, set_seed,
@@ -111,7 +111,6 @@ def run(args):
     device = "cuda" if torch.cuda.is_available() else "cpu"
 
     cfg, ds, collate_fn, make_model = build_ct(args)
-    fold_results = []
 
     for fold_id, train_idx, val_idx, fold_log, ckpt_dir in iter_folds(
             ds, args.n_splits, args.seed, args.log_dir, args.folds,
@@ -135,7 +134,5 @@ def run(args):
             payload = {"epoch": epoch, "val_acc": float(va["acc"]), "model": model.state_dict(), "cfg": asdict(cfg)}
 
         save_last_ckpt(ckpt_dir, payload)
-        print(f"[Fold {fold_id}] Final Acc = {va['acc']:.4f}")
-        fold_results.append(final_stats(va))
 
-    save_kfold_summary(args.log_dir, fold_results)
+    save_run_config(args.log_dir, args)

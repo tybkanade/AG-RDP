@@ -44,7 +44,6 @@ from utils.utils import (
 # =======================================================================
 CLASS_NAMES = ["AAH/AIS", "MIA", "AC"]   # 标签顺序：0=AAH/AIS, 1=MIA, 2=AC
 N_CLASSES = 3
-SUMMARY_METRICS = ("acc", "precision", "recall", "f1", "auroc")
 
 # =======================================================================
 # 数据集构造（Stage-1 与 Stage-2/3 的样本顺序必须一致：固定缺失 mask 按样本下标保存/复用）
@@ -462,10 +461,6 @@ def build_warmup_cosine(optimizer, num_epochs: int, warmup_epochs: int = 5, min_
     return optim.lr_scheduler.LambdaLR(optimizer, lr_lambda=lr_lambda)
 
 
-def final_stats(val_stats: dict) -> dict:
-    return {m: float(val_stats[m]) for m in SUMMARY_METRICS}
-
-
 # =======================================================================
 # 数据划分：5 折交叉验证
 # =======================================================================
@@ -609,27 +604,11 @@ def random_modality_drop(mask: torch.Tensor, p: float) -> torch.Tensor:
     return torch.where(empty.unsqueeze(1), mask, out)
 
 
-def _mean_std(results: List[dict]) -> Tuple[dict, dict]:
-    results = [f for f in results if f is not None]
-    if not results:
-        return {}, {}
-    return ({m: float(np.mean([f[m] for f in results])) for m in SUMMARY_METRICS},
-            {m: float(np.std([f[m] for f in results])) for m in SUMMARY_METRICS})
-
-
-def save_kfold_summary(log_dir: str, fold_results: List[dict], **extra) -> dict:
-    """写 {log_dir}/kfold_summary.json：各折最后一个 epoch 的指标及其 mean / std。"""
-    mean, std = _mean_std(fold_results)
-    summary = {"split": "41",
-               "test_results": fold_results, "test_mean": mean, "test_std": std}
-    summary.update(extra)
-
-    with open(os.path.join(log_dir, "kfold_summary.json"), "w", encoding="utf-8") as f:
-        json.dump(summary, f, indent=2, ensure_ascii=False)
-
-    print("\n===== KFold Final Summary =====")
-    print(json.dumps(summary, indent=2, ensure_ascii=False))
-    return summary
+def save_run_config(log_dir: str, args, **extra) -> None:
+    """写 {log_dir}/run_config.json：本次 k 折运行的参数（逐 epoch 指标见各折 metrics_*.txt）。"""
+    config = {**{k: v for k, v in vars(args).items() if not k.startswith("_")}, **extra}
+    with open(os.path.join(log_dir, "run_config.json"), "w", encoding="utf-8") as f:
+        json.dump(config, f, indent=2, ensure_ascii=False, default=str)
 
 
 def autocast_ctx(device: str):

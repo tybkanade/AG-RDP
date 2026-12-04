@@ -26,11 +26,11 @@ from config.paths import EXCEL, INTRA_WSI_DIR, AGG_PRETRAINED, X0_STATS_ROOT, ST
 from models.integrated_model import generated_fusion_mask
 from trainers.stage2 import build_model, masked_inputs
 from utils.pipeline import (
-    final_stats, N_CLASSES, LoadedFixedMaskManager, sample_keys, autocast_ctx, build_bimodal_dataset,
+    N_CLASSES, LoadedFixedMaskManager, sample_keys, autocast_ctx, build_bimodal_dataset,
     add_fusion_args, build_param_groups, fusion_arch, stage_a_arch,
     build_warmup_cosine, iter_folds, load_diff_from_stage2_ckpt, load_stage_a_from_stage1_ckpt,
     load_titanagg_from_ckpt, make_collate_fn, make_loaders, print_epoch, random_modality_drop, resolve_fold_ckpt,
-    save_kfold_summary, trainable_params,
+    save_run_config, trainable_params,
 )
 from utils.utils import (
     save_last_ckpt, compute_epoch_metrics_macro, ensure_finite, freeze_module,
@@ -357,7 +357,6 @@ def run(args):
     print(json.dumps(mask_manager.summary(), indent=2, ensure_ascii=False))
 
     collate_fn = make_collate_fn(ct_crop_h=33)
-    fold_results = []
 
     for fold_id, train_idx, val_idx, fold_dir, ckpt_dir in iter_folds(full_ds, args.n_folds, args.seed,
                                                                         args.log_dir, args.folds):
@@ -438,8 +437,6 @@ def run(args):
                                   n_val_samples=args.n_val_samples, split="eval",
                                   importance_export_path=importance_path,
                                   sample_ids=sample_keys(full_ds))
-            print(f"[Fold {fold_id}] Test Acc = {te['acc']:.4f}")
-            fold_results.append(final_stats(te))
             continue
 
         freeze_module(model.TitanAgg)
@@ -482,13 +479,11 @@ def run(args):
                             **fusion_arch(vars(fold_args))}
 
         save_last_ckpt(ckpt_dir, ckpt_payload)
-        print(f"[Fold {fold_id}] Final Acc = {val_stats['acc']:.4f}")
-        fold_results.append(final_stats(val_stats))
 
-    save_kfold_summary(args.log_dir, fold_results,
-                       stage1_ckpt_template=args.stage1_ckpt, stage2_ckpt_template=args.stage2_ckpt,
-                       stage1_mask_file=args.stage1_mask_file, lr=args.lr, n_val_samples=args.n_val_samples,
-                       loss_type=args.loss_type, focal_gamma=args.focal_gamma,
-                       focal_mix_weight=args.focal_mix_weight, class_weight_power=args.class_weight_power,
-                       gate_init=args.gate_init, residual_gate_enabled=not args.disable_residual_gate,
-                       ablation_mode=args.ablation_mode)
+    save_run_config(args.log_dir, args,
+                    stage1_ckpt_template=args.stage1_ckpt, stage2_ckpt_template=args.stage2_ckpt,
+                    stage1_mask_file=args.stage1_mask_file, lr=args.lr, n_val_samples=args.n_val_samples,
+                    loss_type=args.loss_type, focal_gamma=args.focal_gamma,
+                    focal_mix_weight=args.focal_mix_weight, class_weight_power=args.class_weight_power,
+                    gate_init=args.gate_init, residual_gate_enabled=not args.disable_residual_gate,
+                    ablation_mode=args.ablation_mode)

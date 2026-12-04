@@ -24,9 +24,9 @@ from config.paths import EXCEL, INTRA_WSI_DIR, POST_WSI_ROOT, AGG_PRETRAINED, X0
 from models.integrated_model import PostOpGenAndCls
 from utils.missing_modality import apply_missing_to_inputs, ensure_wsi_b1m
 from utils.pipeline import (
-    final_stats, N_CLASSES, LoadedFixedMaskManager, sample_keys, autocast_ctx, build_trimodal_dataset, iter_folds,
+    N_CLASSES, LoadedFixedMaskManager, sample_keys, autocast_ctx, build_trimodal_dataset, iter_folds,
     build_param_groups, load_stage_a_from_stage1_ckpt, make_fusion_cfg, stage_a_arch, load_titanagg_from_ckpt, make_collate_fn, make_loaders,
-    print_epoch, resolve_fold_ckpt, save_kfold_summary, trainable_params,
+    print_epoch, resolve_fold_ckpt, save_run_config, trainable_params,
 )
 from utils.utils import (
     save_last_ckpt, FocalCrossEntropyLoss, compute_epoch_metrics_macro, ensure_finite, freeze_module,
@@ -268,7 +268,6 @@ def run(args):
     mask_manager = LoadedFixedMaskManager(mask_file=args.stage1_mask_file, expected_len=len(full_ds),
                                   expected_keys=sample_keys(full_ds))
     collate_fn = make_collate_fn(ct_crop_h=33)
-    fold_results = []
 
     for fold_id, train_idx, val_idx, fold_dir, ckpt_dir in iter_folds(full_ds, args.n_folds, args.seed,
                                                                         args.log_dir, args.folds):
@@ -325,8 +324,6 @@ def run(args):
                             **args.stage_a_arch}
 
         save_last_ckpt(ckpt_dir, ckpt_payload)
-        print(f"[Fold {fold_id}] Final Acc = {val_stats['acc']:.4f}")
-        fold_results.append(final_stats(val_stats))
 
-    save_kfold_summary(args.log_dir, fold_results,
-                       stage1_mask_file=args.stage1_mask_file, stage1_ckpt_template=args.stage1_ckpt)
+    save_run_config(args.log_dir, args,
+                    stage1_mask_file=args.stage1_mask_file, stage1_ckpt_template=args.stage1_ckpt)

@@ -108,10 +108,8 @@ def run(args):
         base = {"test_r2_intra_as_is": z_r2(tte[:, 1], rte, mu, sx), "test_r2_train_mean": z_r2(mu.expand_as(rte), rte, mu, sx)}
 
         anchor, history = fit_anchor(ttr, rtr, tte, rte, sx, mu, args)
-        r2 = history[-1]["test_r2"]
-        print(f"[Fold {fold_id}] test R2={r2:.4f} (epoch {args.epochs})", flush=True)
         torch.save({"anchor": anchor.state_dict(), "mode": args.mode, "hidden": args.hidden, "dropout": args.dropout,
-                    "cfg": vars_cfg(args), "test_r2": r2, "stage1_ckpt": stage1_ckpt},
+                    "cfg": vars_cfg(args), "stage1_ckpt": stage1_ckpt},
                    os.path.join(fold_dir, "anchor.pth"))
         with open(os.path.join(fold_dir, "anchor_results.json"), "w") as f:
             json.dump({"cfg": vars_cfg(args), "baselines": base, "history": history}, f, indent=1)

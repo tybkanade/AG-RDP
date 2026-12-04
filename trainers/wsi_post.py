@@ -19,7 +19,7 @@ from data.TitanPostSlideDataset import PostOpWSIPrefixDataset
 from models.common.agg import AGGREGATORS
 from models.common.common import TitanWithAggregator
 from utils.pipeline import (
-    N_CLASSES, final_stats, iter_folds, print_epoch, save_kfold_summary,
+    N_CLASSES, iter_folds, print_epoch, save_run_config,
 )
 from utils.utils import (
     FocalCrossEntropyLoss, compute_epoch_metrics_macro, save_last_ckpt, save_epoch_metrics, set_seed,
@@ -85,7 +85,7 @@ def run_epoch(model: nn.Module, loader: DataLoader, criterion: nn.Module, optimi
 
 
 def train_one_split(args, train_set, val_set, log_dir: str, device: str):
-    """训练一个 train/test 划分，返回最后一个 epoch 的评估指标"""
+    """训练一个 train/test 划分，逐 epoch 指标写入 metrics_*.txt"""
     ckpt_dir = os.path.join(log_dir, "checkpoints")
     os.makedirs(ckpt_dir, exist_ok=True)
 
@@ -110,7 +110,6 @@ def train_one_split(args, train_set, val_set, log_dir: str, device: str):
         ckpt_payload = {"epoch": epoch, "val_acc": float(val_stats["acc"]), "model": model.aggregator.state_dict()}
 
     save_last_ckpt(ckpt_dir, ckpt_payload)
-    return final_stats(val_stats)
 
 
 def run(args):
@@ -119,9 +118,6 @@ def run(args):
 
     dataset = PostOpWSIPrefixDataset()
 
-    fold_results = []
     for fold_id, train_idx, val_idx, fold_dir, _ in iter_folds(dataset, args.kfold, args.seed, args.log_dir, args.folds):
-        final = train_one_split(args, Subset(dataset, train_idx), Subset(dataset, val_idx), fold_dir, device)
-        print(f"[Fold {fold_id}] Final Acc = {final['acc']:.4f}")
-        fold_results.append(final)
-    save_kfold_summary(args.log_dir, fold_results)
+        train_one_split(args, Subset(dataset, train_idx), Subset(dataset, val_idx), fold_dir, device)
+    save_run_config(args.log_dir, args)

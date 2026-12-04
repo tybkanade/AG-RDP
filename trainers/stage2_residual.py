@@ -56,7 +56,7 @@ def setup_residual(args, model, train_loader, encode, device, stage1_ckpt: str):
             raise ValueError(f"--residual {args.residual} 与 Anchor checkpoint 的 mode={ck['mode']} 不一致")
         model.enable_anchor(ck["mode"], ck["dropout"], ck["hidden"])
         model.anchor.load_state_dict(ck["anchor"], strict=True)
-        print(f"[Anchor] loaded {path}: {ck['cfg']} (test R2={ck.get('test_r2', float('nan')):.3f})")
+        print(f"[Anchor] loaded {path}: {ck['cfg']}")
     else:
         raise ValueError("--residual 需要 --anchor_ckpt（先运行 python train.py anchor）")
 

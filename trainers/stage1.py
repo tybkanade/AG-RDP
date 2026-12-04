@@ -20,9 +20,9 @@ from config.paths import EXCEL, INTRA_WSI_DIR, CT_PRETRAINED
 from models.common.slide_fusion import FUSION_TYPES
 from utils.missing_modality import FixedMissingMaskManager, MODALITY_NAMES, apply_missing_to_inputs, ensure_wsi_b1m
 from utils.pipeline import (
-    final_stats, N_CLASSES, StageAClsModel, autocast_ctx, build_param_groups, build_bimodal_dataset,
+    N_CLASSES, StageAClsModel, autocast_ctx, build_param_groups, build_bimodal_dataset,
     build_warmup_cosine, iter_folds, load_best_effort, make_collate_fn, make_loaders,
-    print_epoch, random_modality_drop, resolve_fold_ckpt, sample_keys, save_kfold_summary,
+    print_epoch, random_modality_drop, resolve_fold_ckpt, sample_keys, save_run_config,
 )
 from utils.utils import (
     save_last_ckpt, FocalCrossEntropyLoss, compute_epoch_metrics_macro, ensure_finite,
@@ -168,7 +168,6 @@ def run(args):
                 **fixed_missing_meta}, mask_file)
 
     collate_fn = make_collate_fn(ct_crop_h=args.ct_crop_h)
-    fold_results = []
 
     for fold_id, train_idx, val_idx, fold_dir, ckpt_dir in iter_folds(full_ds, args.n_folds, args.seed,
                                                                         args.log_dir, args.folds):
@@ -209,8 +208,6 @@ def run(args):
                             "stage_a_cmaa_dropout": args.cmaa_dropout, "stage_a_fusion_type": args.fusion_type}
 
         save_last_ckpt(ckpt_dir, ckpt_payload)
-        print(f"[Fold {fold_id}] Final Acc = {val_stats['acc']:.4f}")
-        fold_results.append(final_stats(val_stats))
 
-    save_kfold_summary(args.log_dir, fold_results,
-                       fixed_missing={**fixed_missing_meta, "mask_file": mask_file})
+    save_run_config(args.log_dir, args,
+                    fixed_missing={**fixed_missing_meta, "mask_file": mask_file})
