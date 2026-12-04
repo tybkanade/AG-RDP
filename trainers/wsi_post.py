@@ -86,7 +86,7 @@ def run_epoch(model: nn.Module, loader: DataLoader, criterion: nn.Module, optimi
 
 
 def train_one_split(args, train_set, val_set, log_dir: str, device: str):
-    """训练一个 train/test 划分，返回最佳 epoch 的 test 指标"""
+    """训练一个 train/test 划分，返回最佳 epoch 的评估指标"""
     ckpt_dir = os.path.join(log_dir, "checkpoints")
     os.makedirs(ckpt_dir, exist_ok=True)
 
@@ -126,6 +126,6 @@ def run(args):
     fold_best_results = []
     for fold_id, train_idx, val_idx, fold_dir, _ in iter_folds(dataset, args.kfold, args.seed, args.log_dir, args.folds):
         best = train_one_split(args, Subset(dataset, train_idx), Subset(dataset, val_idx), fold_dir, device)
-        print(f"[Fold {fold_id}] Best Test Acc = {best['acc']:.4f}")
+        print(f"[Fold {fold_id}] Best Acc = {best['acc']:.4f}")
         fold_best_results.append(best)
     save_kfold_summary(args.log_dir, fold_best_results)

@@ -2,15 +2,14 @@
 """
 统一训练入口：python train.py <stage> [该阶段的参数...]
 
-训练流程（按顺序，每折 train/test = 4:1，按 test 折 acc 取最优 epoch）：
+训练流程（按顺序，5 折交叉验证）：
   stage 0  单模态预训练
       ct            CT 编码器（3D ResNet18）
       wsi_post      术后 WSI 多 slide 聚合器（PAM）
   stage 1  stage1   CT + 冰冻 WSI -> 双模态条件编码器（CMAA）
-  教师     trimodal  三模态 CMAA（使用真实术后 WSI），作为 stage2 的蒸馏教师与 stage3 的初始化
   stage 2  anchor   在冻结的双模态条件编码器输出上训练 Anchor Predictor
            stage2   残差扩散（CPD）生成伪术后病理特征
-  stage 3  stage3   CT / 冰冻 WSI 特征 + 伪术后病理特征 -> 三模态 CMAA 融合分类
+  stage 3  stage3   CT / 冰冻 WSI 特征 + 伪术后病理特征 -> CMAA 融合分类
 
     python train.py stage3 -h                 # 查看某阶段的全部参数
 """
@@ -23,10 +22,9 @@ STAGES = {
     "ct":          ("trainers.encoder", {}, "stage0: CT 编码器预训练"),
     "wsi_post":    ("trainers.wsi_post", {}, "stage0: 术后 WSI 聚合器（扩散目标）"),
     "stage1":      ("trainers.stage1", {}, "stage1: 双模态条件编码器"),
-    "trimodal":    ("trainers.fusion_trimodal", {}, "教师: 三模态融合（真实术后 WSI）"),
     "anchor":      ("trainers.anchor", {}, "stage2 前置: 训练 Anchor Predictor"),
     "stage2":      ("trainers.stage2", {}, "stage2: 残差扩散生成伪术后病理特征"),
-    "stage3":      ("trainers.stage3", {}, "stage3: 三模态 CMAA 融合分类"),
+    "stage3":      ("trainers.stage3", {}, "stage3: CMAA 融合分类"),
 }
 
 

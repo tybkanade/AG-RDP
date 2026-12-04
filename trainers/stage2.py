@@ -5,13 +5,13 @@ Stage-2：残差扩散（CPD）生成伪术后病理特征。
     CT + 冰冻 WSI --Stage-A（Stage-1 权重，冻结）--> condition_vector [B,1,m] / condition_tokens [B,2,m]
     术后 WSI（多张 slide）--TitanAgg（PAM，加载 wsi_post 聚合器，冻结）--> x0_real [B,m]
     冰冻 WSI --Anchor Predictor（train.py anchor，冻结）--> z_anchor；扩散目标为残差 r = x0_real - z_anchor
-    损失：w_diff · L_diff + w_rec · 0.5 · L_rec（可微 DDIM）+ L_kd（冻结三模态教师，见 trainers/stage2_kd.py）
+    损失：w_diff · L_diff + w_rec · 0.5 · L_rec（可微 DDIM）
     epoch >= cls_start_epoch 起，额外用 x0_gen.detach() 训练生成特征分类头 gen_classifier
 
 - 复用 Stage-1 的 fixed_missing_masks.pt。
 
     python train.py stage2 --stage1_ckpt <stage1_run> --agg_ckpt <agg_run> --x0_stats_root <x0_stats> \
-        --residual intra --anchor_ckpt <anchor_dir>/fold_{fold_id}/sel_intra.pth --teacher_ckpt <trimodal_run>
+        --residual intra --anchor_ckpt <anchor_dir>/fold_{fold_id}/sel_intra.pth
 """
 import os
 
@@ -32,7 +32,6 @@ from utils.utils import (
     FocalCrossEntropyLoss, _maybe_save_topk, compute_epoch_metrics_macro, ensure_finite, freeze_module,
     sanitize_logits_for_metrics, save_epoch_metrics, set_seed, unfreeze_classifier, update_epoch_buffers,
 )
-from trainers.stage2_kd import FrozenTeacher, add_kd_args, kd_enabled, kd_losses
 from trainers.stage2_residual import add_residual_args, setup_residual
 
 criterion = FocalCrossEntropyLoss()
@@ -45,7 +44,7 @@ def set_stage2_train_mode(model, epoch: int, cls_start_epoch: int, train_stage_a
     model.TitanAgg.eval()
     model.diff.train()
     model.gen_classifier.train(epoch >= cls_start_epoch)
-    model.cmaa.eval()   # Stage-2 不使用模型自身的三模态融合
+    model.cmaa.eval()   # Stage-2 不使用融合分类模块
     if model.anchor is not None:   # 残差生成的 Anchor 拟合后冻结
         model.anchor.eval()
 
@@ -80,10 +79,10 @@ def cls_weight(epoch: int, cls_start_epoch: int, lambda_cls_max: float, lambda_w
 
 
 def train_one_epoch_stage2(model, loader, optimizer_diff, optimizer_cls, mask_manager, device, epoch, log_dir,
-                           cls_start_epoch=1, lambda_cls_max=1.0, lambda_warmup=10, train_stage_a=False, kd=None):
+                           cls_start_epoch=1, lambda_cls_max=1.0, lambda_warmup=10, train_stage_a=False):
     """
     每个 batch 两步更新：
-        1) diffusion：loss = w_diff * diff_loss + w_rec * 0.5 * recon_loss（见 PostOpGenAndCls.forward_stage2）+ L_kd
+        1) diffusion：loss = w_diff * diff_loss + w_rec * 0.5 * recon_loss（见 PostOpGenAndCls.forward_stage2）
         2) epoch >= cls_start_epoch：gen_classifier 在 x0_gen.detach() 上做分类（不回传到扩散模型）
     返回的 loss 为按 batch 数平均。
     """
@@ -108,13 +107,6 @@ def train_one_epoch_stage2(model, loader, optimizer_diff, optimizer_cls, mask_ma
             out = model(stage=2, WSI_post=features, CT=CT_in, WSI_intra_feat=intra_in, label=y_idx, epoch=epoch, modality_mask=modality_mask)
             loss_gen = out["total_loss"]
             x0_gen = out["x0_gen"]
-            if kd is not None:
-                # 教师蒸馏损失（见 trainers/stage2_kd.py）
-                extra = kd_losses(kd["args"], kd["teacher"], out, batch["__sample_index__"])
-                for k, v in extra.items():
-                    loss_gen = loss_gen + v
-                    kd["sum"][k] = kd["sum"].get(k, 0.0) + float(v.item())
-                kd["n"] += 1
 
         if not ensure_finite("loss_gen", loss_gen):
             optimizer_diff.zero_grad(set_to_none=True)
@@ -166,17 +158,12 @@ def train_one_epoch_stage2(model, loader, optimizer_diff, optimizer_cls, mask_ma
 
 @torch.no_grad()
 def validate_one_epoch_stage2(model, loader, mask_manager, device, epoch, log_dir, sample_steps=100, split="val",
-                              kd=None, feature_export_dir=None, fold_id=None, sample_ids=None):
-    """
-    DDIM 采样 x0_gen 并用 gen_classifier 分类。
-    kd 不为空时另算 teacher_gen（冻结教师 + 生成术后特征），--select_metric teacher 时返回的主指标换成它。
-    """
+                              feature_export_dir=None, fold_id=None, sample_ids=None):
+    """DDIM 采样 x0_gen 并用 gen_classifier 分类。"""
     model.eval()
     buf = {"y_true": [], "y_pred": [], "proba": []}
-    tbuf = {"y_true": [], "y_pred": [], "proba": []}
     exported = {"x0_real": [], "x0_gen": [], "x0_frozen": [], "y": [], "case_ids": []}
     ac_ctx = autocast_ctx(device)
-    teacher = kd["teacher"] if kd is not None else None
 
     for batch in tqdm(loader, desc=f"{split.capitalize()} Stage2 Ep{epoch}"):
         CT_in, intra_in, modality_mask = masked_inputs(batch, mask_manager, device)
@@ -195,18 +182,8 @@ def validate_one_epoch_stage2(model, loader, mask_manager, device, epoch, log_di
                 indexes = batch["__sample_index__"].tolist()
                 exported["case_ids"].extend(sample_ids[index] for index in indexes)
         update_epoch_buffers(buf, sanitize_logits_for_metrics(out["logits"]), y_1h)
-        if teacher is not None:
-            with ac_ctx:
-                t_logits = teacher.forward_gen(teacher.rows(batch["__sample_index__"]), out["x0_gen"])
-            update_epoch_buffers(tbuf, sanitize_logits_for_metrics(t_logits.float()), y_1h)
 
     metrics = compute_epoch_metrics_macro(buf, num_classes=N_CLASSES)
-    if teacher is not None:
-        tm = compute_epoch_metrics_macro(tbuf, num_classes=N_CLASSES)
-        write_kd_row(log_dir, split, epoch, {"teacher_gen_acc": tm["acc"], "teacher_gen_f1": tm["f1"],
-                                             "teacher_gen_auroc": tm["auroc"], "gen_cls_acc": metrics["acc"]})
-        if kd["args"].select_metric == "teacher":
-            metrics = tm
     save_epoch_metrics(log_dir, split, epoch, metrics)
     if feature_export_dir:
         from pathlib import Path
@@ -228,13 +205,6 @@ def validate_one_epoch_stage2(model, loader, mask_manager, device, epoch, log_di
         torch.save(payload, temporary)
         os.replace(temporary, target)
     return metrics
-
-
-def write_kd_row(log_dir: str, split: str, epoch: int, vals: dict):
-    """教师引导相关的额外指标逐 epoch 追加到 {log_dir}/metrics_kd.txt（key=value，便于 grep）。"""
-    os.makedirs(log_dir, exist_ok=True)
-    with open(os.path.join(log_dir, "metrics_kd.txt"), "a", encoding="utf-8") as f:
-        f.write(f"{split} epoch={epoch} " + " ".join(f"{k}={float(v):.6f}" for k, v in vals.items()) + "\n")
 
 
 def build_model(args, fold_id: int, device: str) -> PostOpGenAndCls:
@@ -286,7 +256,6 @@ def add_args(p):
     p.add_argument("--num_workers", type=int, default=8)
     p.add_argument("--batch_size", type=int, default=1)
     p.add_argument("--seed", type=int, default=42)
-    add_kd_args(p)
     add_residual_args(p)
 
 
@@ -320,14 +289,6 @@ def run(args):
                            lambda b: (*masked_inputs(b, mask_manager, device), post_wsi_features(b, device)),
                            device, stage1_ckpt)
 
-        kd = None
-        if kd_enabled(args):
-            if not mask_manager.masks.all():
-                raise ValueError("教师蒸馏要求所有样本的 CT 和冰冻 WSI 可用")
-            teacher = FrozenTeacher(args, resolve_fold_ckpt(args.teacher_ckpt, fold_id), device)
-            teacher.build_cache(full_ds, list(train_idx) + list(val_idx), num_workers=args.num_workers)
-            kd = {"args": args, "teacher": teacher, "sum": {}, "n": 0}
-
         # 扩散模型从头训练；Stage-A 为 Stage-1 权重（--lr_stage_a 0 冻结）。
         # TitanAgg 是扩散目标 x0_real 的来源，必须冻结（否则目标可塌缩为常数）；CMAA Stage-2 不用。
         # gen_classifier 在 cls_start_epoch 解冻，只在 x0_gen.detach() 上训练。
@@ -348,16 +309,12 @@ def run(args):
                 unfreeze_classifier(model)
             print(f"\n========== Epoch {epoch}/{args.epochs} ==========")
 
-            if kd is not None:
-                kd["sum"], kd["n"] = {}, 0
             train_stats = train_one_epoch_stage2(model, train_loader, optimizer_diff, optimizer_cls, mask_manager,
                                                  device, epoch, fold_dir, cls_start_epoch=args.cls_start_epoch,
                                                  lambda_cls_max=args.lambda_cls_max, lambda_warmup=args.lambda_warmup,
-                                                 train_stage_a=train_stage_a, kd=kd)
-            if kd is not None and kd["n"]:
-                write_kd_row(fold_dir, "train", epoch, {k: v / kd["n"] for k, v in kd["sum"].items()})
+                                                 train_stage_a=train_stage_a)
             val_stats = validate_one_epoch_stage2(model, val_loader, mask_manager, device, epoch, fold_dir,
-                                                  sample_steps=args.val_sample_steps, kd=kd,
+                                                  sample_steps=args.val_sample_steps,
                                                   feature_export_dir=args.feature_export_dir,
                                                   fold_id=fold_id, sample_ids=sample_keys(full_ds))
             print_epoch(epoch, train_stats, val_stats)
@@ -366,8 +323,6 @@ def run(args):
             ckpt_payload = {"epoch": epoch, "val_acc": float(val_stats["acc"]), "model": model.state_dict(),
                             "stage1_ckpt": stage1_ckpt, "stage1_mask_file": args.stage1_mask_file,
                             "train_ddim_steps": args.train_ddim_steps, "lr_stage_a": args.lr_stage_a,
-                            "teacher_ckpt": resolve_fold_ckpt(args.teacher_ckpt, fold_id) if kd is not None else None,
-                            "select_metric": args.select_metric,
                             "residual": args.residual,
                             "anchor_dropout": model.anchor.drop.p if model.anchor is not None else None,
                             "anchor_hidden": model.anchor.hidden if model.anchor is not None else None,

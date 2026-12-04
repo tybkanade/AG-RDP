@@ -5,7 +5,7 @@ Stage-2 残差生成（论文的 Anchor Predictor + 残差扩散）。
     0) train.py anchor（trainers/anchor.py）：在冻结 Stage-A 输出上训练 Anchor Predictor
     1) Stage-2 用 --anchor_ckpt 加载该 Anchor 并冻结
     2) 扩散模型的 mean/std 换成训练集残差 r = x0_real - z_anchor 的统计量；扩散在 r 的 z-score 空间中进行
-    3) x0_gen = z_anchor + r̂ 送入原有的 recon / 教师 / gen_classifier（与非残差版接口完全一致）
+    3) x0_gen = z_anchor + r̂ 送入原有的 recon / gen_classifier（与非残差版接口完全一致）
 Anchor 依赖 Stage-A 输出，所以残差模式要求 --lr_stage_a 0，且 Stage-A 与训练 Anchor 时相同。
 """
 import os

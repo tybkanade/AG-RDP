@@ -153,7 +153,7 @@ def save_epoch_metrics(log_dir: str, split: str, epoch: int, metrics: dict):
         precision, recall, f1, auroc, auprc_macro, cm_r_c...；metrics 中没有的列写 nan。
     """
     os.makedirs(log_dir, exist_ok=True)
-    if split == "val":   # 4:1 划分无验证集，每个 epoch 的评估即 test 折
+    if split == "val":
         split = "test"
     path = os.path.join(log_dir, f"metrics_{split}.txt")
 

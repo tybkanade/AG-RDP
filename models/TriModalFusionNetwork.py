@@ -1,13 +1,12 @@
 # -*- coding: utf-8 -*-
 """
-CMAA：三模态（CT / 冰冻 WSI / 术后 WSI）融合网络。
+CMAA：CT / 冰冻 WSI / 术后病理特征融合网络。
 
     fusion(ct_feat, intra_wsi, post_wsi, modality_mask)
         已编码好的三个 [B,D] 特征 -> 线性投影 -> L 层门控跨模态注意力 -> 逐模态打分加权 -> 分类
         Stage-3 只调用这一部分（post_wsi 换成扩散生成的 x0_gen）。
     forward(CT, intra_wsi, post_wsi_list, modality_mask)
-        端到端：内部用自带的 CTEncoder / TitanAgg 编码后再 fusion
-        （train.py trimodal 使用真实术后 WSI，作为 Stage-2 的蒸馏教师）。
+        端到端：内部用自带的 CTEncoder / TitanAgg 编码后再 fusion。
 """
 from typing import Optional
 

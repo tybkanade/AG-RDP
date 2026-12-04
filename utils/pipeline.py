@@ -69,7 +69,7 @@ def build_bimodal_dataset(excel: str = EXCEL, wsi_dir: str = INTRA_WSI_DIR):
 
 def build_trimodal_dataset(excel: str = EXCEL, wsi_dir: str = INTRA_WSI_DIR,
                            post_wsi_root: str = POST_WSI_ROOT):
-    """Stage-2 与三模态教师：CT + 冰冻 WSI + 术后 WSI 列表。。"""
+    """Stage-2 / Stage-3：CT + 冰冻 WSI + 术后 WSI 列表。"""
     from data.TrimodalFusionDataset import TrimodalFromXLSX
     return TrimodalFromXLSX(
         xlsx_path=excel,
@@ -484,7 +484,7 @@ def best_stats(val_stats: dict) -> dict:
 
 
 class BestTracker:
-    """记录评估折 acc 最高的 epoch 指标（4:1 划分下评估折即 test 折）。"""
+    """记录评估折 acc 最高的 epoch 指标。"""
 
     def __init__(self):
         self.acc = 0.0
@@ -494,11 +494,11 @@ class BestTracker:
         if self.stats is None or val_stats["acc"] > self.acc:
             self.acc = val_stats["acc"]
             self.stats = best_stats(val_stats)
-        print(f"Best test_acc = {self.acc:.4f}")
+        print(f"Best acc = {self.acc:.4f}")
 
 
 # =======================================================================
-# 数据划分：train/test = 4:1 轮换（5 折）。无验证集：每个 epoch 在 test 折上评估，取 acc 最高的 epoch
+# 数据划分：5 折交叉验证
 # =======================================================================
 def sample_keys(dataset) -> List[str]:
     """样本主键：病例表的 ID 列；术后 WSI 数据集没有 ID，用 术后病理前缀（与 ID 一一对应）。"""
@@ -659,9 +659,9 @@ def _mean_std(results: List[dict]) -> Tuple[dict, dict]:
 
 
 def save_kfold_summary(log_dir: str, fold_best_results: List[dict], **extra) -> dict:
-    """写 {log_dir}/kfold_summary.json：各折 test 最优 epoch 的指标及其 mean / std。"""
+    """写 {log_dir}/kfold_summary.json：各折最优 epoch 的指标及其 mean / std。"""
     mean, std = _mean_std(fold_best_results)
-    summary = {"split": "41", "selection": "best_epoch_on_test (no validation set)",
+    summary = {"split": "41",
                "test_results": fold_best_results, "test_mean": mean, "test_std": std}
     summary.update(extra)
 

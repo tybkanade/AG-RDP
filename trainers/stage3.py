@@ -1,14 +1,14 @@
 # -*- coding: utf-8 -*-
 """
-Stage-3：最终三模态融合分类（CMAA）。
+Stage-3：最终融合分类（CMAA）。
 
     Stage-A（Stage-1 权重，冻结）       -> CT 特征 / 冰冻 WSI 特征 [B,m]，以及 condition_vector
     Anchor + 扩散模型（Stage-2，冻结）  -> 伪术后病理特征 x0_gen = z_anchor + r̂ [B,m]
-    CMAA.fusion([CT, 冰冻 WSI, x0_gen]) -> logits（CMAA 由 --fusion_ckpt 初始化）
+    CMAA.fusion([CT, 冰冻 WSI, x0_gen]) -> logits（CMAA 可由 --fusion_ckpt 初始化）
 
 只训练 CMAA 和可选的生成残差门控；推理时不需要真实术后病理，术后特征由扩散模型采样生成。
 
-    python train.py stage3 --stage2_ckpt <stage2_run> --stage1_ckpt <stage1_run> --fusion_ckpt <trimodal_run> ...
+    python train.py stage3 --stage2_ckpt <stage2_run> --stage1_ckpt <stage1_run> ...
 """
 from copy import copy
 import json
@@ -127,7 +127,7 @@ def set_stage3_train_mode(model: nn.Module):
 
 
 def load_fusion_from_ckpt(model, ckpt_path: Optional[str], device="cuda"):
-    """加载已训练的 CMAA 权重（train.py trimodal 的结果或完整模型的 cmaa.*）。"""
+    """加载已训练的 CMAA 权重（CMAA checkpoint 或完整模型的 cmaa.*）。"""
     if ckpt_path is None:
         return
     if not os.path.isfile(ckpt_path):
@@ -303,9 +303,9 @@ def add_args(p):
                    help="Stage-A 来源的 Stage-1 checkpoint（写法同上）；默认取 Stage-2 checkpoint 中的")
     p.add_argument("--stage1_mask_file", default=STAGE1_MASK_FILE)
     p.add_argument("--agg_ckpt", default=AGG_PRETRAINED)
-    p.add_argument("--fusion_ckpt", default=None, help="CMAA 初始化权重（train.py trimodal 的结果，写法同上）")
+    p.add_argument("--fusion_ckpt", default=None, help="可选：CMAA 初始化权重（写法同上）")
     p.add_argument("--eval_ckpt", default=None,
-                   help="只评估：加载该 Stage-3 checkpoint（写法同上），在 test 折上评估一次，不训练")
+                   help="只评估：加载该 Stage-3 checkpoint（写法同上），在评估折上评估一次，不训练")
     p.add_argument("--importance_export_dir", default=None,
                    help="只评估时导出 held-out 病例的 CMAA 模态权重")
     p.add_argument("--x0_stats_root", default=X0_STATS_ROOT,
@@ -423,11 +423,12 @@ def run(args):
             sd = {k: v for k, v in sd.items() if not k.startswith(("diff.model_single.", "diff.model_multi."))}
             missing, unexpected = model.load_state_dict(sd, strict=False)
             unexpected = [key for key in unexpected if not key.startswith("generated_residual_gate.")]
+            legacy_gate = any(key.startswith("generated_residual_gate.") for key in missing)
             missing = [key for key in missing if not key.startswith("generated_residual_gate.")]
             if missing or unexpected:
                 raise RuntimeError(f"[Stage-3] checkpoint mismatch: missing={missing[:3]}, "
                                    f"unexpected={unexpected[:3]}")
-            if any(key.startswith("generated_residual_gate.") for key in missing):
+            if legacy_gate or not evaluation_ckpt.get("residual_gate_enabled", True):
                 model.generated_residual_gate.enabled = False
                 print("[Stage-3] legacy checkpoint detected; residual gate disabled")
             print(f"[Stage-3] eval only: {evaluation_path}")

@@ -34,3 +34,11 @@ figures/**/fonts/
 figures/**/fig.fonts/
 figures/**/pptx_runtime/
 log/
+
+# 本地分析、画图与论文（不上传）
+analysis/
+figures/
+overleaf/
+problems/
+acc_numbers.json
+*.docx

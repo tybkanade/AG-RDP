@@ -7,7 +7,7 @@ PostOpGenAndCls：Stage-2 / Stage-3 共用的完整模型。
     diff           GaussianDiffusion1D     condition_vector -> 残差 r̂，x0_gen = z_anchor + r̂ [B,m]（Stage-2 训练）
     gen_classifier LinearHead              x0_gen -> logits（Stage-2 后半段训练）
     TitanAgg       TitanWithAggregator     真实术后 WSI 多切片特征 -> x0_real [B,m]（扩散目标，冻结）
-    cmaa           CMAA                    [CT, 冰冻 WSI, x0_gen] 三模态融合分类（Stage-3 训练，只用 .fusion）
+    cmaa           CMAA                    [CT, 冰冻 WSI, x0_gen] 融合分类（Stage-3 训练，只用 .fusion）
 
 modality_mask 顺序：Stage-A 为 [CT, WSI_intra]；CMAA 为 [CT, WSI_intra, x0_gen]。
 """
@@ -126,7 +126,7 @@ class PostOpGenAndCls(nn.Module):
         # Stage C: 三模态融合
         # 注意：CMAA 内部还会构建自己的 CTEncoder / TitanAgg，
         # 但 Stage-3 只调用 self.cmaa.fusion(...)，这些子模块不参与前向（保存在 checkpoint 的 cmaa.* 下）。
-        # CMAA 权重由 Stage-3 的 --fusion_ckpt（train.py trimodal 的结果）初始化。
+        # CMAA 权重可由 Stage-3 的 --fusion_ckpt 初始化。
         # =====================================================
         self.cmaa = CMAA(
             ct_config=ct_cfg,
