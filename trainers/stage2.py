@@ -1,0 +1,309 @@
+# -*- coding: utf-8 -*-
+"""
+Stage-2：残差扩散（CPD）生成伪术后病理特征。
+
+    python train.py stage2 --stage1_ckpt <stage1_run> --agg_ckpt <agg_run> --x0_stats_root <x0_stats>
+        --residual intra --anchor_ckpt <anchor_dir>/fold_{fold_id}/anchor.pth
+"""
+import os
+
+import torch
+import torch.optim as optim
+from tqdm import tqdm
+
+from config.configs import CTEncoderConfig, WSIEncoderConfig, TriFusionConfig, DiffusionConfig, OverallModelConfig
+from config.paths import EXCEL, INTRA_WSI_DIR, POST_WSI_ROOT, AGG_PRETRAINED, X0_STATS_ROOT, STAGE1_RUN, STAGE1_MASK_FILE
+from models.integrated_model import PostOpGenAndCls
+from utils.missing_modality import apply_missing_to_inputs, ensure_wsi_b1m
+from utils.pipeline import (
+    N_CLASSES, LoadedFixedMaskManager, sample_keys, autocast_ctx, build_trimodal_dataset, iter_folds,
+    build_param_groups, load_stage_a_from_stage1_ckpt, make_fusion_cfg, stage_a_arch, load_titanagg_from_ckpt, make_collate_fn, make_loaders,
+    print_epoch, resolve_fold_ckpt, save_run_config, trainable_params,
+)
+from utils.utils import (
+    save_last_ckpt, FocalCrossEntropyLoss, compute_epoch_metrics_macro, ensure_finite, freeze_module,
+    sanitize_logits_for_metrics, save_epoch_metrics, set_seed, unfreeze_classifier, update_epoch_buffers,
+)
+from trainers.stage2_residual import add_residual_args, setup_residual
+
+criterion = FocalCrossEntropyLoss()
+
+
+def set_stage2_train_mode(model, epoch: int, cls_start_epoch: int, train_stage_a: bool = True):
+    """model.train() 会把所有子模块切到 train，这里把冻结模块切回 eval（避免 BN / Dropout 状态变化）。"""
+    model.train()
+    model.stage_a.train(train_stage_a)
+    model.TitanAgg.eval()
+    model.diff.train()
+    model.gen_classifier.train(epoch >= cls_start_epoch)
+    model.cmaa.eval()   # Stage-2 不使用融合分类模块
+    if model.anchor is not None:   # 残差生成的 Anchor 拟合后冻结
+        model.anchor.eval()
+
+
+def masked_inputs(batch, mask_manager, device):
+    """取出 CT / 冰冻 WSI，按固定缺失 mask（[CT, WSI_intra]）置零缺失模态。"""
+    CT = batch["CT"].to(device, non_blocking=True)
+    intra = ensure_wsi_b1m(batch["intra_wsi"].to(device, non_blocking=True))  # [B,1,m]
+    modality_mask = mask_manager.get(batch["__sample_index__"], device=CT.device)
+    CT, intra = apply_missing_to_inputs(CT, intra, modality_mask)
+    return CT, intra, modality_mask
+
+
+def post_wsi_features(batch, device):
+    """术后 WSI 切片特征，交给 TitanAgg 聚合："""
+    cases = [[p.to(device, non_blocking=True) for p in case] for case in batch["post_wsi_list"]]
+    return cases[0] if len(cases) == 1 else cases
+
+
+def cls_weight(epoch: int, cls_start_epoch: int, lambda_cls_max: float, lambda_warmup: int) -> float:
+    """生成特征分类损失权重：cls_start_epoch 之前为 0，之后在 lambda_warmup 个 epoch 内线性升到 lambda_cls_max。"""
+    if epoch < cls_start_epoch:
+        return 0.0
+    if lambda_warmup <= 0:
+        return float(lambda_cls_max)
+    t = (epoch - cls_start_epoch + 1) / float(lambda_warmup)
+    return float(lambda_cls_max) * max(0.0, min(1.0, t))
+
+
+def train_one_epoch_stage2(model, loader, optimizer_diff, optimizer_cls, mask_manager, device, epoch, log_dir,
+                           cls_start_epoch=1, lambda_cls_max=1.0, lambda_warmup=10, train_stage_a=False):
+    """每个 batch 两步更新："""
+    set_stage2_train_mode(model, epoch, cls_start_epoch, train_stage_a)
+    gen_params = trainable_params(optimizer_diff)
+    lambda_cls = cls_weight(epoch, cls_start_epoch, lambda_cls_max, lambda_warmup)
+    train_cls = epoch >= cls_start_epoch
+
+    total_loss = total_diff = total_rec = total_cls = 0.0
+    buf = {"y_true": [], "y_pred": [], "proba": []}
+    ac_ctx = autocast_ctx(device)
+
+    for batch in tqdm(loader):
+        CT_in, intra_in, modality_mask = masked_inputs(batch, mask_manager, device)
+        features = post_wsi_features(batch, device)
+        y_1h = batch["y"].to(device, non_blocking=True)
+        y_idx = y_1h.argmax(dim=-1)
+
+        # 1) diffusion 更新
+        optimizer_diff.zero_grad(set_to_none=True)
+        with ac_ctx:
+            out = model(stage=2, WSI_post=features, CT=CT_in, WSI_intra_feat=intra_in, label=y_idx, epoch=epoch, modality_mask=modality_mask)
+            loss_gen = out["total_loss"]
+            x0_gen = out["x0_gen"]
+
+        if not ensure_finite("loss_gen", loss_gen):
+            optimizer_diff.zero_grad(set_to_none=True)
+            continue
+
+        loss_gen.backward()
+        torch.nn.utils.clip_grad_norm_(gen_params, 5.0)
+        optimizer_diff.step()
+
+        # 2) 生成特征分类头更新
+        loss_cls_val = 0.0
+        if train_cls:
+            optimizer_cls.zero_grad(set_to_none=True)
+            with ac_ctx:
+                logits_cls = model.gen_classifier(x0_gen.detach())
+                loss_cls = criterion(logits_cls, y_idx) * lambda_cls
+
+            if not ensure_finite("logits_cls", logits_cls) or not ensure_finite("loss_cls", loss_cls):
+                optimizer_cls.zero_grad(set_to_none=True)
+                continue
+
+            loss_cls.backward()
+            torch.nn.utils.clip_grad_norm_(model.gen_classifier.parameters(), 5.0)
+            optimizer_cls.step()
+
+            loss_cls_val = float(loss_cls.item())
+            logits_for_metrics = logits_cls
+        else:
+            with torch.no_grad():
+                logits_for_metrics = model.gen_classifier(x0_gen.detach())
+
+        total_loss += float(loss_gen.item()) + loss_cls_val
+        total_diff += float(out["diff_loss"].item())
+        total_rec += float(out["recon_loss"].item())
+        total_cls += loss_cls_val
+        update_epoch_buffers(buf, sanitize_logits_for_metrics(logits_for_metrics), y_1h)
+
+    n = max(1, len(loader))
+    metrics = compute_epoch_metrics_macro(buf, num_classes=N_CLASSES)
+    metrics["loss"] = total_loss / n
+    metrics["diff_loss"] = total_diff / n
+    metrics["recon_loss"] = total_rec / n
+    metrics["cls_loss"] = (total_cls / n) if train_cls else float("nan")
+    metrics["lambda_cls"] = float(lambda_cls)
+
+    save_epoch_metrics(log_dir, "train", epoch, metrics)
+    return metrics
+
+
+@torch.no_grad()
+def validate_one_epoch_stage2(model, loader, mask_manager, device, epoch, log_dir, sample_steps=100, split="val",
+                              feature_export_dir=None, fold_id=None, sample_ids=None):
+    """DDIM 采样 x0_gen 并用 gen_classifier 分类。"""
+    model.eval()
+    buf = {"y_true": [], "y_pred": [], "proba": []}
+    exported = {"x0_real": [], "x0_gen": [], "x0_frozen": [], "y": [], "case_ids": []}
+    ac_ctx = autocast_ctx(device)
+
+    for batch in tqdm(loader, desc=f"{split.capitalize()} Stage2 Ep{epoch}"):
+        CT_in, intra_in, modality_mask = masked_inputs(batch, mask_manager, device)
+        y_1h = batch["y"].to(device)
+        y_idx = y_1h.argmax(dim=-1)
+
+        with ac_ctx:
+            out = model.inference_stage2(CT=CT_in, WSI_intra_feat=intra_in,
+                                         steps=sample_steps, modality_mask=modality_mask)
+            if feature_export_dir:
+                real_wsi = model.TitanAgg(post_wsi_features(batch, device))[1].squeeze(1)
+                exported["x0_real"].append(real_wsi.float().cpu())
+                exported["x0_gen"].append(out["x0_gen"].float().cpu())
+                exported["x0_frozen"].append(out["WSI_feature_flat"].float().cpu())
+                exported["y"].append(y_1h.float().cpu())
+                indexes = batch["__sample_index__"].tolist()
+                exported["case_ids"].extend(sample_ids[index] for index in indexes)
+        update_epoch_buffers(buf, sanitize_logits_for_metrics(out["logits"]), y_1h)
+
+    metrics = compute_epoch_metrics_macro(buf, num_classes=N_CLASSES)
+    save_epoch_metrics(log_dir, split, epoch, metrics)
+    if feature_export_dir:
+        from pathlib import Path
+        import os
+
+        fold_dir = Path(feature_export_dir) / f"fold_{fold_id}"
+        fold_dir.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "fold": int(fold_id),
+            "epoch": int(epoch),
+            "x0_real": torch.cat(exported["x0_real"], dim=0),
+            "x0_gen": torch.cat(exported["x0_gen"], dim=0),
+            "x0_frozen": torch.cat(exported["x0_frozen"], dim=0),
+            "y": torch.cat(exported["y"], dim=0),
+            "case_ids": exported["case_ids"],
+        }
+        target = fold_dir / f"epoch_{epoch:03d}.pt"
+        temporary = target.with_suffix(".pt.tmp")
+        torch.save(payload, temporary)
+        os.replace(temporary, target)
+    return metrics
+
+
+def build_model(args, fold_id: int, device: str) -> PostOpGenAndCls:
+    """构建完整模型。扩散模型的归一化统计：残差模式由 setup_residual 设为训练集残差统计、Stage-3 随 checkpoint 加载；"""
+    stats_path = f"{args.x0_stats_root}/fold_{fold_id}/x0_mean_std.json" if getattr(args, "x0_stats_root", None) else None
+    # Stage-3 也复用本函数
+    diff_cfg = DiffusionConfig(x0_stats_path=stats_path,
+                               train_ddim_steps=getattr(args, "train_ddim_steps", DiffusionConfig.train_ddim_steps))
+    model = PostOpGenAndCls(
+        cfg=OverallModelConfig(**getattr(args, "stage_a_arch", {})),   # Stage-A 结构与 Stage-1 一致
+        ct_cfg=CTEncoderConfig(feature_extraction=True),
+        wsi_cfg=WSIEncoderConfig(),
+        diff_cfg=diff_cfg,
+        tri_cfg=make_fusion_cfg(args),   # Stage-2 不用 CMAA
+    ).to(device)
+    return model
+
+
+def add_args(p):
+    p.add_argument("--excel", default=EXCEL)
+    p.add_argument("--wsi_dir", default=INTRA_WSI_DIR)
+    p.add_argument("--post_wsi_root", default=POST_WSI_ROOT)
+    p.add_argument("--log_dir", required=True)
+    p.add_argument("--feature_export_dir", default=None,
+                   help="可选：逐 epoch 导出 held-out 折的真实术后、生成术后和冰冻 WSI 特征")
+    p.add_argument("--stage1_ckpt", default=STAGE1_RUN,
+                   help="Stage-1 checkpoint：k 折运行根目录（按折取最优）/ 含 {fold_id} 的模板 / 具体文件（所有折共用）")
+    p.add_argument("--stage1_mask_file", default=STAGE1_MASK_FILE, help="Stage-1 保存的 fixed_missing_masks.pt")
+    p.add_argument("--agg_ckpt", default=AGG_PRETRAINED, help="术后 WSI 聚合器权重（同 --stage1_ckpt 的写法）")
+    p.add_argument("--x0_stats_root", default=X0_STATS_ROOT, help="可选：含 fold_k/x0_mean_std.json 的目录")
+    p.add_argument("--epochs", type=int, default=40)
+    p.add_argument("--cls_start_epoch", type=int, default=1, help="从该 epoch 起训练生成特征分类头")
+    p.add_argument("--lambda_cls_max", type=float, default=1.0, help="生成特征分类头损失的最终权重")
+    p.add_argument("--lambda_warmup", type=int, default=10, help="分类头损失权重线性升到 lambda_cls_max 的 epoch 数")
+    p.add_argument("--lr_diff", type=float, default=1e-4)
+    p.add_argument("--lr_stage_a", type=float, default=0.0, help="Stage-A 的 lr；残差模式须为 0（冻结）")
+    p.add_argument("--lr_cls", type=float, default=1e-4)
+    p.add_argument("--weight_decay", type=float, default=1e-5)
+    p.add_argument("--train_ddim_steps", type=int, default=DiffusionConfig.train_ddim_steps,
+                   help="训练时 recon_loss 的可微 DDIM 采样步数")
+    p.add_argument("--val_sample_steps", type=int, default=None,
+                   help="验证时 DDIM 采样步数，默认与 --train_ddim_steps 相同")
+    p.add_argument("--n_folds", type=int, default=5)
+    p.add_argument("--folds", type=int, nargs="*", default=None, help="只跑指定折（1-based），默认全部")
+    p.add_argument("--num_workers", type=int, default=8)
+    p.add_argument("--batch_size", type=int, default=1)
+    p.add_argument("--seed", type=int, default=42)
+    add_residual_args(p)
+
+
+def run(args):
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    set_seed(args.seed if getattr(args, "train_seed", None) is None else args.train_seed)   # --train_seed 只影响训练随机性
+    if args.val_sample_steps is None:
+        args.val_sample_steps = args.train_ddim_steps
+
+    full_ds = build_trimodal_dataset(args.excel, args.wsi_dir, args.post_wsi_root)
+    mask_manager = LoadedFixedMaskManager(mask_file=args.stage1_mask_file, expected_len=len(full_ds),
+                                  expected_keys=sample_keys(full_ds))
+    collate_fn = make_collate_fn(ct_crop_h=33)
+
+    for fold_id, train_idx, val_idx, fold_dir, ckpt_dir in iter_folds(full_ds, args.n_folds, args.seed,
+                                                                        args.log_dir, args.folds):
+        train_loader, val_loader = make_loaders(full_ds, train_idx, val_idx, collate_fn, args.num_workers,
+                                                batch_size=args.batch_size)
+
+        # Stage-A 来自 Stage-1（跳过其分类头，结构按 Stage-1 checkpoint 记录的融合方式构建），TitanAgg 来自 wsi_post 聚合器
+        stage1_ckpt = resolve_fold_ckpt(args.stage1_ckpt, fold_id)
+        args.stage_a_arch = stage_a_arch(stage1_ckpt)
+        model = build_model(args, fold_id, device)
+        load_stage_a_from_stage1_ckpt(model, stage1_ckpt, device=device)
+        load_titanagg_from_ckpt(model, resolve_fold_ckpt(args.agg_ckpt, fold_id), device=device)
+        if args.residual:
+            # 残差生成：加载并冻结 Anchor，扩散 mean/std 换成残差统计量（见 trainers/stage2_residual.py）
+            args._fold_id = fold_id
+            setup_residual(args, model, train_loader,
+                           lambda b: (*masked_inputs(b, mask_manager, device), post_wsi_features(b, device)),
+                           device, stage1_ckpt)
+
+        # 扩散模型从头训练；Stage-A 为 Stage-1 权重（--lr_stage_a 0 冻结）。
+        # TitanAgg 是扩散目标 x0_real 的来源，必须冻结（否则目标可塌缩为常数）；CMAA Stage-2 不用。
+        # gen_classifier 在 cls_start_epoch 解冻，只在 x0_gen.detach() 上训练。
+        for m in (model.TitanAgg, model.gen_classifier, model.cmaa):
+            freeze_module(m)
+        train_stage_a = args.lr_stage_a > 0
+        optimizer_diff = optim.AdamW(build_param_groups([
+            ("diff", model.diff, args.lr_diff),
+            ("stage_a", model.stage_a, args.lr_stage_a),
+        ], args.weight_decay))
+        optimizer_cls = optim.AdamW(model.gen_classifier.parameters(), lr=args.lr_cls, weight_decay=args.weight_decay)
+
+        for epoch in range(1, args.epochs + 1):
+            if epoch == args.cls_start_epoch:
+                print(">>> Unfreeze gen_classifier")
+                unfreeze_classifier(model)
+            print(f"\n========== Epoch {epoch}/{args.epochs} ==========")
+
+            train_stats = train_one_epoch_stage2(model, train_loader, optimizer_diff, optimizer_cls, mask_manager,
+                                                 device, epoch, fold_dir, cls_start_epoch=args.cls_start_epoch,
+                                                 lambda_cls_max=args.lambda_cls_max, lambda_warmup=args.lambda_warmup,
+                                                 train_stage_a=train_stage_a)
+            val_stats = validate_one_epoch_stage2(model, val_loader, mask_manager, device, epoch, fold_dir,
+                                                  sample_steps=args.val_sample_steps,
+                                                  feature_export_dir=args.feature_export_dir,
+                                                  fold_id=fold_id, sample_ids=sample_keys(full_ds))
+            print_epoch(epoch, train_stats, val_stats)
+
+            ckpt_payload = {"epoch": epoch, "val_acc": float(val_stats["acc"]), "model": model.state_dict(),
+                            "stage1_ckpt": stage1_ckpt, "stage1_mask_file": args.stage1_mask_file,
+                            "train_ddim_steps": args.train_ddim_steps, "lr_stage_a": args.lr_stage_a,
+                            "residual": args.residual,
+                            "anchor_dropout": model.anchor.drop.p if model.anchor is not None else None,
+                            "anchor_hidden": model.anchor.hidden if model.anchor is not None else None,
+                            **args.stage_a_arch}
+
+        save_last_ckpt(ckpt_dir, ckpt_payload)
+
+    save_run_config(args.log_dir, args,
+                    stage1_mask_file=args.stage1_mask_file, stage1_ckpt_template=args.stage1_ckpt)
