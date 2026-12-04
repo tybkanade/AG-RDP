@@ -1,16 +1,5 @@
 # -*- coding: utf-8 -*-
-"""
-PostOpGenAndCls：Stage-2 / Stage-3 共用的完整模型。
-
-    stage_a        StageAFeatureExtractor  CT / 冰冻 WSI -> condition_vector [B,1,m]（Stage-1 训练）
-    anchor         AnchorPredictor         冰冻 WSI -> z_anchor [B,m]（train.py anchor 训练，冻结）
-    diff           GaussianDiffusion1D     condition_vector -> 残差 r̂，x0_gen = z_anchor + r̂ [B,m]（Stage-2 训练）
-    gen_classifier LinearHead              x0_gen -> logits（Stage-2 后半段训练）
-    TitanAgg       TitanWithAggregator     真实术后 WSI 多切片特征 -> x0_real [B,m]（扩散目标，冻结）
-    cmaa           CMAA                    [CT, 冰冻 WSI, x0_gen] 融合分类（Stage-3 训练，只用 .fusion）
-
-modality_mask 顺序：Stage-A 为 [CT, WSI_intra]；CMAA 为 [CT, WSI_intra, x0_gen]。
-"""
+"""PostOpGenAndCls：Stage-2 / Stage-3 共用的完整模型。"""
 import json
 from typing import Optional, Dict
 
@@ -48,27 +37,7 @@ def generated_fusion_mask(stage_a_mask: torch.Tensor) -> torch.Tensor:
 
 
 class PostOpGenAndCls(nn.Module):
-    """
-    完整流程：
-
-    Stage A: Feature Extraction
-        CT / Frozen Section feature / EHR
-        -> CT encoder
-        -> tri-modal CMAA
-        -> condition_vector [B,1,m]
-
-    Stage B: Pathological Feature Generation
-        frozen-section feature -> Anchor Predictor -> z_anchor
-        condition_vector [B,1,m] -> CPD / residual diffusion -> r̂
-        -> pseudo postoperative WSI feature x0_gen = z_anchor + r̂ [B,m]
-
-    Stage C: Lung Adenocarcinoma Invasiveness Prediction
-        CT_feature [B,m]
-        + intraoperative WSI feature [B,m]
-        + pseudo postoperative WSI feature x0_gen [B,m]
-        -> four-modal fusion
-        -> classification
-    """
+    """完整流程："""
 
     def __init__(
         self,
@@ -82,17 +51,13 @@ class PostOpGenAndCls(nn.Module):
 
         self.cfg = cfg
 
-        # =====================================================
         # Stage A: 双模态条件编码器
-        # =====================================================
         self.stage_a = StageAFeatureExtractor(
             cfg=cfg,
             ct_cfg=ct_cfg,
         )
 
-        # =====================================================
         # Stage B: CPD / diffusion
-        # =====================================================
         self.denoiser = CondDenoiser_Prior(DenoiserPriorConfig())
         self.diff = GaussianDiffusion1D(self.denoiser, diff_cfg)
 
@@ -122,12 +87,10 @@ class PostOpGenAndCls(nn.Module):
             out_dim=cfg.num_classes,
         )
 
-        # =====================================================
         # Stage C: 三模态融合
         # 注意：CMAA 内部还会构建自己的 CTEncoder / TitanAgg，
         # 但 Stage-3 只调用 self.cmaa.fusion(...)，这些子模块不参与前向（保存在 checkpoint 的 cmaa.* 下）。
         # CMAA 权重可由 Stage-3 的 --fusion_ckpt 初始化。
-        # =====================================================
         self.cmaa = CMAA(
             ct_config=ct_cfg,
             fusion_cfg=tri_cfg,
@@ -157,10 +120,7 @@ class PostOpGenAndCls(nn.Module):
             return self.anchor(stage_a_out["condition_tokens"]).float()
 
     def sample_post(self, stage_a_out, steps, n_samples=1):
-        """
-        由 Stage-A 输出采样伪术后特征 x0_gen [B,m]（残差模式下加回 z_anchor）。
-        n_samples=1 返回 [B,m]；n_samples>1 返回 List[[B,m]]（由调用者对预测取平均）。
-        """
+        """由 Stage-A 输出采样伪术后特征 x0_gen [B,m]（残差模式下加回 z_anchor）。"""
         base = self._anchor_base(stage_a_out)   # z_anchor，None 表示非残差模式
         cond = self._cond(stage_a_out)
         samples = [self.diff.sample(cond=cond, steps=steps) for _ in range(n_samples)]
@@ -177,9 +137,7 @@ class PostOpGenAndCls(nn.Module):
         out = self.diff.train_step(x0=x0_real.float() - base, cond=cond)
         return {**out, "x0_gen": base + out["x0_gen"].float(), "z_anchor": base}
 
-    # ------------------------------------------------------------
     # Stage A
-    # ------------------------------------------------------------
     def _forward_first(
         self,
         CT,
@@ -192,17 +150,13 @@ class PostOpGenAndCls(nn.Module):
             modality_mask=modality_mask,
         )
 
-    # ------------------------------------------------------------
     # 统一入口
-    # ------------------------------------------------------------
     def forward(self, *args, stage: int, **kwargs) -> Dict[str, torch.Tensor]:
         if stage == 2:
             return self.forward_stage2(*args, **kwargs)
         raise ValueError("stage must be 2")
 
-    # ------------------------------------------------------------
     # Stage-2: 训练 CPD 生成 postoperative WSI feature
-    # ------------------------------------------------------------
     def forward_stage2(
         self,
         WSI_post,
@@ -266,9 +220,7 @@ class PostOpGenAndCls(nn.Module):
             "modality_mask": stage_a_out["modality_mask"],
         }
 
-    # ------------------------------------------------------------
     # Stage-2 inference
-    # ------------------------------------------------------------
     @torch.no_grad()
     def inference_stage2(
         self,
@@ -306,9 +258,7 @@ class PostOpGenAndCls(nn.Module):
             "modality_mask": stage_a_out["modality_mask"],
         }
 
-    # ------------------------------------------------------------
     # Stage-3 inference
-    # ------------------------------------------------------------
     @torch.no_grad()
     def inference_stage3(
             self,

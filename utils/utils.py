@@ -1,13 +1,5 @@
 # -*- coding: utf-8 -*-
-"""
-通用训练工具：
-    - 随机种子
-    - epoch 指标缓冲 / 宏平均指标 / 写 metrics_{split}.txt / 混淆矩阵打印
-    - top-k checkpoint 保存
-    - Focal CE 损失
-    - NaN 防护、autocast dtype
-    - 预训练权重加载（CT 编码器、术后 WSI 聚合器）与冻结工具
-"""
+"""通用训练工具："""
 import json
 import os
 import random
@@ -26,9 +18,7 @@ from sklearn.metrics import (
 )
 
 
-# =======================================================================
 # 随机种子
-# =======================================================================
 def set_seed(seed: int = 42):
     """固定 python / numpy / torch 随机种子（不改 cudnn 设置）。"""
     random.seed(seed)
@@ -37,9 +27,7 @@ def set_seed(seed: int = 42):
     torch.cuda.manual_seed_all(seed)
 
 
-# =======================================================================
 # 指标
-# =======================================================================
 def _to_index_labels(y: torch.Tensor) -> torch.Tensor:
     """one-hot [B,C] -> [B]；已是索引则原样返回。"""
     return y.argmax(dim=-1) if y.ndim == 2 else y
@@ -50,10 +38,7 @@ def _softmax_logits(logits: torch.Tensor) -> torch.Tensor:
 
 
 def update_epoch_buffers(buf: dict, logits: torch.Tensor, y: torch.Tensor):
-    """
-    把一个 batch 的真值 / 预测 / 概率追加到 buf。
-    buf = {"y_true": [], "y_pred": [], "proba": []}；y 可为 one-hot 或类别索引。
-    """
+    """把一个 batch 的真值 / 预测 / 概率追加到 buf。"""
     y_idx = _to_index_labels(y).detach().cpu().numpy()         # [B]
     proba = _softmax_logits(logits).detach().cpu().numpy()     # [B,C]
     y_pred = proba.argmax(axis=-1)                              # [B]
@@ -63,20 +48,7 @@ def update_epoch_buffers(buf: dict, logits: torch.Tensor, y: torch.Tensor):
 
 
 def compute_epoch_metrics_macro(buf: dict, num_classes: int = 3) -> dict:
-    """
-    由 update_epoch_buffers 累积的一个 epoch 数据计算指标。
-
-    返回：
-        acc          准确率
-        precision    宏平均 Precision
-        recall       宏平均 Recall
-        f1           宏平均 F1
-        auroc        宏平均 AUROC（OvR；验证集缺类等无法计算时为 nan）
-        bal_acc      Balanced Accuracy（各类 Recall 的平均）
-        auprc_macro  宏平均 AUPRC（OvR；只统计在真值中出现且非全部的类别）
-        cm           混淆矩阵 [C, C]（行=True，列=Pred）
-    buf 为空时各指标为 0、cm 为全 0。
-    """
+    """由 update_epoch_buffers 累积的一个 epoch 数据计算指标。"""
     # 空缓冲保护
     if not buf or len(buf.get("y_true", [])) == 0:
         return {
@@ -147,11 +119,7 @@ def compute_epoch_metrics_macro(buf: dict, num_classes: int = 3) -> dict:
 
 
 def save_epoch_metrics(log_dir: str, split: str, epoch: int, metrics: dict):
-    """
-    以固定列宽向 {log_dir}/metrics_{split}.txt 追加一行（文件不存在时先写表头）。
-    列：epoch, loss, diff_loss, recon_loss, cda_loss, angle_loss, cls_loss, acc, balanced_acc,
-        precision, recall, f1, auroc, auprc_macro, cm_r_c...；metrics 中没有的列写 nan。
-    """
+    """以固定列宽向 {log_dir}/metrics_{split}.txt 追加一行（文件不存在时先写表头）。"""
     os.makedirs(log_dir, exist_ok=True)
     path = os.path.join(log_dir, f"metrics_{split}.txt")
 
@@ -253,9 +221,7 @@ def format_confusion_matrix(cm, labels=("AAH/AIS", "MIA", "AC"), col_width=6):
     return header + "\n" + "\n".join(rows)
 
 
-# =======================================================================
 # Checkpoint
-# =======================================================================
 def save_last_ckpt(ckpt_dir: str, payload: dict) -> str:
     """训练结束后保存最后一个 epoch 的权重：{ckpt_dir}/last.pth。"""
     path = os.path.join(ckpt_dir, "last.pth")
@@ -263,14 +229,9 @@ def save_last_ckpt(ckpt_dir: str, payload: dict) -> str:
     return path
 
 
-# =======================================================================
 # 损失
-# =======================================================================
 class FocalCrossEntropyLoss(nn.Module):
-    """
-    Focal loss：(1 - p_t)^gamma * CE（CE 含可选 label smoothing / 类别权重）。
-    targets 可为类别索引 [B] 或 one-hot [B,C]。
-    """
+    """Focal loss：(1 - p_t)^gamma * CE（CE 含可选 label smoothing / 类别权重）。"""
 
     def __init__(self, gamma: float = 2.0, weight: Optional[torch.Tensor] = None,
                  label_smoothing: float = 0.0, reduction: str = "mean"):
@@ -294,9 +255,7 @@ class FocalCrossEntropyLoss(nn.Module):
         return loss
 
 
-# =======================================================================
 # NaN 防护 / autocast
-# =======================================================================
 def _finite_min_max(x: torch.Tensor):
     """有限值的 (min, max)；没有有限值时 (None, None)。"""
     if not torch.is_tensor(x):
@@ -338,15 +297,9 @@ def _get_autocast_dtype(device: str):
     return None
 
 
-# =======================================================================
 # 预训练权重加载
-# =======================================================================
 def _load_encoder_state(model: nn.Module, ckpt_path: str, prefix: str, tag: str, name: str):
-    """
-    把 train_encoder.py 保存的编码器 checkpoint 加载到 model（strict=False）。
-    state_dict 取 ckpt["state_dict"] / ckpt["model"] / ckpt 本身；若有 key 带 prefix，只保留这些 key 并去掉前缀。
-    文件不存在时只打印警告。
-    """
+    """把 train_encoder.py 保存的编码器 checkpoint 加载到 model（strict=False）。"""
     if not os.path.isfile(ckpt_path):
         print(f"WARNING: 找不到{tag}预训练权重: {ckpt_path}")
         return
@@ -376,16 +329,7 @@ def _load_pretrained_ct_encoder(model, ckpt_path: str):
 
 
 def _load_pretrained_agg(model: nn.Module, path: str) -> int:
-    """
-    加载术后 WSI 聚合器权重（train_wsi_post.py --feature slide 保存的 checkpoint）。
-
-    model: TitanWithAggregator（加载到其 .aggregator）或聚合器本身。
-    兼容 checkpoint 中三种 key 形式：
-        attention.fc.weight                    —— 直接保存 aggregator.state_dict()（实际使用的格式）
-        aggregator.attention.fc.weight         —— 保存 TitanWithAggregator.state_dict()
-        TitanAgg.aggregator.attention.fc.weight —— 保存整网
-    返回加载成功的参数个数；一个都没对上时报错（以前会静默跳过，导致聚合器一直是随机初始化）。
-    """
+    """加载术后 WSI 聚合器权重（train_wsi_post.py --feature slide 保存的 checkpoint）。"""
     if not os.path.isfile(path):
         print(f"[WARN] Aggregator pretrained not found: {path}")
         return 0
@@ -413,9 +357,7 @@ def _load_pretrained_agg(model: nn.Module, path: str) -> int:
     return len(agg_sd)
 
 
-# =======================================================================
 # 冻结 / 解冻
-# =======================================================================
 def freeze_module(m: nn.Module):
     """requires_grad=False（不改 train/eval 模式，调用方需自行 eval）。"""
     for p in m.parameters():

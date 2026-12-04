@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-"""
-CT 单模态数据集（train_encoder.py --modality ct 用）。
-"""
+"""CT 单模态数据集（train_encoder.py --modality ct 用）。"""
 import os
 from typing import Optional, Sequence, Tuple
 
@@ -14,13 +12,7 @@ from data._common import load_ct_volume
 
 
 class CTNPYFromXLSX(Dataset):
-    """
-    由 Excel 的“编号”列定位 npy_dir/<编号大写>.npy；只保留文件存在且标签合法的行（保持原行顺序）。
-
-    __getitem__ 返回 tuple：
-        x FloatTensor [1, 49, 57, 57]（C=1, T=49, H=57, W=57）
-        y FloatTensor one-hot [num_classes]（按 label_names 顺序）
-    """
+    """由 Excel 的“编号”列定位 npy_dir/<编号大写>.npy；只保留文件存在且标签合法的行（保持原行顺序）。"""
 
     def __init__(
         self,

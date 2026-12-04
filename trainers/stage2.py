@@ -2,15 +2,7 @@
 """
 Stage-2：残差扩散（CPD）生成伪术后病理特征。
 
-    CT + 冰冻 WSI --Stage-A（Stage-1 权重，冻结）--> condition_vector [B,1,m] / condition_tokens [B,2,m]
-    术后 WSI（多张 slide）--TitanAgg（PAM，加载 wsi_post 聚合器，冻结）--> x0_real [B,m]
-    冰冻 WSI --Anchor Predictor（train.py anchor，冻结）--> z_anchor；扩散目标为残差 r = x0_real - z_anchor
-    损失：w_diff · L_diff + w_rec · 0.5 · L_rec（可微 DDIM）
-    epoch >= cls_start_epoch 起，额外用 x0_gen.detach() 训练生成特征分类头 gen_classifier
-
-- 复用 Stage-1 的 fixed_missing_masks.pt。
-
-    python train.py stage2 --stage1_ckpt <stage1_run> --agg_ckpt <agg_run> --x0_stats_root <x0_stats> \
+    python train.py stage2 --stage1_ckpt <stage1_run> --agg_ckpt <agg_run> --x0_stats_root <x0_stats>
         --residual intra --anchor_ckpt <anchor_dir>/fold_{fold_id}/anchor.pth
 """
 import os
@@ -59,11 +51,7 @@ def masked_inputs(batch, mask_manager, device):
 
 
 def post_wsi_features(batch, device):
-    """
-    术后 WSI 切片特征，交给 TitanAgg 聚合：
-        batch_size=1 -> List[Tensor[768]]（单病例，与历史实现一致）
-        batch_size>1 -> List[List[Tensor[768]]]（每个病例切片数不同，TitanAgg 逐病例聚合后拼成 [B,768]）
-    """
+    """术后 WSI 切片特征，交给 TitanAgg 聚合："""
     cases = [[p.to(device, non_blocking=True) for p in case] for case in batch["post_wsi_list"]]
     return cases[0] if len(cases) == 1 else cases
 
@@ -80,12 +68,7 @@ def cls_weight(epoch: int, cls_start_epoch: int, lambda_cls_max: float, lambda_w
 
 def train_one_epoch_stage2(model, loader, optimizer_diff, optimizer_cls, mask_manager, device, epoch, log_dir,
                            cls_start_epoch=1, lambda_cls_max=1.0, lambda_warmup=10, train_stage_a=False):
-    """
-    每个 batch 两步更新：
-        1) diffusion：loss = w_diff * diff_loss + w_rec * 0.5 * recon_loss（见 PostOpGenAndCls.forward_stage2）
-        2) epoch >= cls_start_epoch：gen_classifier 在 x0_gen.detach() 上做分类（不回传到扩散模型）
-    返回的 loss 为按 batch 数平均。
-    """
+    """每个 batch 两步更新："""
     set_stage2_train_mode(model, epoch, cls_start_epoch, train_stage_a)
     gen_params = trainable_params(optimizer_diff)
     lambda_cls = cls_weight(epoch, cls_start_epoch, lambda_cls_max, lambda_warmup)
@@ -208,10 +191,7 @@ def validate_one_epoch_stage2(model, loader, mask_manager, device, epoch, log_di
 
 
 def build_model(args, fold_id: int, device: str) -> PostOpGenAndCls:
-    """
-    构建完整模型。扩散模型的归一化统计：残差模式由 setup_residual 设为训练集残差统计、Stage-3 随 checkpoint 加载；
-    给了 --x0_stats_root 时先按折读取 {x0_stats_root}/fold_k/x0_mean_std.json。
-    """
+    """构建完整模型。扩散模型的归一化统计：残差模式由 setup_residual 设为训练集残差统计、Stage-3 随 checkpoint 加载；"""
     stats_path = f"{args.x0_stats_root}/fold_{fold_id}/x0_mean_std.json" if getattr(args, "x0_stats_root", None) else None
     # Stage-3 也复用本函数
     diff_cfg = DiffusionConfig(x0_stats_path=stats_path,

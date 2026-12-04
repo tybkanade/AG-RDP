@@ -5,9 +5,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 
-# ===========================================
 #           时间编码
-# ===========================================
 class SinusoidalPosEmb(nn.Module):
     def __init__(
         self,
@@ -33,10 +31,7 @@ class SinusoidalPosEmb(nn.Module):
         self.register_buffer("freqs", freqs, persistent=False)
 
     def forward(self, t: torch.Tensor):
-        """
-        t: [B] or [B, 1]
-        return: [B, dim]
-        """
+        """t: [B] or [B, 1]"""
         t = t.float().view(-1, 1) * self.scale
 
         if self.use_2pi:
@@ -51,9 +46,7 @@ class SinusoidalPosEmb(nn.Module):
         return emb
 
 
-# ===========================================
 #               DropPath
-# ===========================================
 class DropPath(nn.Module):
     """DropPath for [B, H] or [B, C, H]."""
 

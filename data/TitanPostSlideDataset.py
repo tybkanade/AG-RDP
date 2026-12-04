@@ -1,9 +1,5 @@
 # -*- coding: utf-8 -*-
-"""
-术后病理 WSI 数据集（多局部、多 h5，按“术后病理前缀”聚合为一个病例）。
-每个 h5 为一张 slide 的 TITAN slide 级特征 [768]。
-表格中同一前缀只保留第一行；前缀目录不存在时报错，目录为空时按 raise_if_empty 报错或跳过该病例。
-"""
+"""术后病理 WSI 数据集（多局部、多 h5，按“术后病理前缀”聚合为一个病例）。"""
 from pathlib import Path
 from typing import Dict, List, Any
 import glob
@@ -28,16 +24,7 @@ SORT_H5          = True
 RAISE_IF_EMPTY   = True   # 若某个前缀目录下找不到 h5，是否直接报错
 
 class PostOpWSIPrefixDataset(Dataset):
-    """
-    术后病理（多局部、多 h5）Dataset（按“术后病理前缀”在 ROOT_DIR 子目录中扫描 h5）：
-      - 表格每行是一个病例（一个前缀），并给出该病例的标签
-      - 实际的 h5 路径通过扫描 ROOT_DIR/<prefix>/*.h5 获得
-    同时暴露：
-      - self.df         （每病例一行，含 label 列）
-      - self.label_col  （= COL_LABEL）
-      - self.label2idx  （标签到索引映射）
-    以适配 utils.pipeline 的数据划分
-    """
+    """术后病理（多局部、多 h5）Dataset（按“术后病理前缀”在 ROOT_DIR 子目录中扫描 h5）："""
     LABELS = CLASS_NAMES
 
     def __init__(self,

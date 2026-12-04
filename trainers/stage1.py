@@ -2,10 +2,6 @@
 """
 Stage-1：CT + 冰冻 WSI 特征 -> 双模态条件编码器（CMAA）-> 分类头，k 折。
 
-训练的是双模态条件编码器：其输出 condition_vector 作为 Stage-2 扩散模型的条件，
-CT / 冰冻 WSI特征作为 Stage-3 融合的输入。CT编码器由 stage0（train.py ct）预训练初始化。
-每个样本的模态 mask 保存为 {log_dir}/fixed_missing_masks.pt 供 Stage-2/3 复用（全模态）。
-
     python train.py stage1 --ct_ckpt <ct_run> --log_dir <dir>
 """
 import json
@@ -32,9 +28,7 @@ from utils.utils import (
 criterion = FocalCrossEntropyLoss(gamma=2.0, weight=None, label_smoothing=0.05, reduction="mean")
 
 
-# ------------------------------
 # 训练与验证
-# ------------------------------
 def _unpack(batch, device):
     """batch -> (CT, WSI [B,1,m], y_onehot)"""
     CT = batch["CT"].to(device, non_blocking=True)
@@ -48,7 +42,6 @@ def _forward_masked(model, CT, WSI, modality_mask):
     """按 [CT, WSI_intra] mask 处理输入后前向。"""
     CT_in, WSI_in = apply_missing_to_inputs(CT, WSI, modality_mask)
     return model(CT=CT_in, WSI_intra_feat=WSI_in, modality_mask=modality_mask)
-
 
 
 def train_one_epoch(model, loader, optimizer, mask_manager, device, log_dir, epoch, modality_dropout=0.0):

@@ -1,12 +1,5 @@
 # -*- coding: utf-8 -*-
-"""
-模态 mask 工具（Stage-1 / 2 / 3 共用）。
-
-模态顺序固定：0: CT，1: WSI_intra（冰冻病理特征）
-mask 语义：True / 1 = 该模态存在，False / 0 = 该模态缺失。
-本流程所有样本均为全模态；mask 仍按样本下标保存为 fixed_missing_masks.pt，
-训练时的随机模态 dropout 在其基础上进行（utils.pipeline.random_modality_drop）。
-"""
+"""模态 mask 工具（Stage-1 / 2 / 3 共用）。"""
 
 from typing import Optional, Tuple, Sequence, Union
 
@@ -60,11 +53,7 @@ class FixedMissingMaskManager:
 
 
 class IndexedSubset(Dataset):
-    """
-    Subset 的增强版：返回样本时额外带上原始 full_ds 的 index。
-
-    这样即使 DataLoader shuffle=True，也能根据原始样本编号取固定缺失 mask。
-    """
+    """Subset 的增强版：返回样本时额外带上原始 full_ds 的 index。"""
 
     def __init__(self, dataset: Dataset, indices: Sequence[int]):
         self.dataset = dataset

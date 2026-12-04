@@ -53,9 +53,7 @@ def build_ct(args):
     return cfg, ds, collate_ct, make_model
 
 
-# ------------------------------
 # Train / Val loops
-# ------------------------------
 def _to_device(inputs: dict, device: str) -> dict:
     return {k: (v.to(device, non_blocking=True) if v is not None else None) for k, v in inputs.items()}
 

@@ -1,17 +1,9 @@
 # -*- coding: utf-8 -*-
 """
-统一训练入口：python train.py <stage> [该阶段的参数...]
+统一训练入口：python train.py <stage> [参数]
 
-训练流程（按顺序，5 折交叉验证）：
-  stage 0  单模态预训练
-      ct            CT 编码器（3D ResNet18）
-      wsi_post      术后 WSI 多 slide 聚合器（PAM）
-  stage 1  stage1   CT + 冰冻 WSI -> 双模态条件编码器（CMAA）
-  stage 2  anchor   在冻结的双模态条件编码器输出上训练 Anchor Predictor
-           stage2   残差扩散（CPD）生成伪术后病理特征
-  stage 3  stage3   CT / 冰冻 WSI 特征 + 伪术后病理特征 -> CMAA 融合分类
-
-    python train.py stage3 -h                 # 查看某阶段的全部参数
+阶段顺序：ct -> wsi_post -> stage1 -> anchor -> stage2 -> stage3
+    python train.py stage3 -h   # 查看某阶段的参数
 """
 import argparse
 import importlib

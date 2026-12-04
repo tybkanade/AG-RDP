@@ -4,9 +4,7 @@ import torch.nn as nn
 from .agg import build_aggregator
 
 
-# ------------------------------
 # 线性分类头 768 -> 3
-# ------------------------------
 class LinearHead(nn.Module):
     def __init__(self, in_dim=768, hidden_dim=512, out_dim=3, dropout_rate=0.5):
         super().__init__()
@@ -27,9 +25,7 @@ class LinearHead(nn.Module):
         return x
 
 
-# ------------------------------
 # 融合分类头：Linear -> LN -> SiLU -> Dropout -> Linear
-# ------------------------------
 class Classifier(nn.Module):
     def __init__(self, tri_dim: int, num_classes: int, dropout: float = 0.1, hidden_ratio: float = 0.25):
         super().__init__()
@@ -53,11 +49,7 @@ class Classifier(nn.Module):
 
 
 class TitanWithAggregator(nn.Module):
-    """
-    术后 WSI 多切片聚合：一个病例的 N 个预计算 TITAN slide 特征 [768] -> 病例级特征 z [1,768]。
-    forward 返回 (logits [1,out_dim], z [1,768])；Stage-2 以 z 作为扩散目标 x0_real。
-    agg 可选值见 models.common.agg.AGGREGATORS；norm_out 参数保留但未使用。
-    """
+    """术后 WSI 多切片聚合：一个病例的 N 个预计算 TITAN slide 特征 [768] -> 病例级特征 z [1,768]。"""
 
     def __init__(self, agg: str = "max_pooling", norm_out: bool = True, out_dim: int = 3):
         super().__init__()

@@ -1,22 +1,11 @@
 # -*- coding: utf-8 -*-
-"""
-论文 Sec. III-C 的跨模态注意力聚合（CMAA）组件，任意模态数 M 通用：
-    GatedCrossModalAttention / CrossModalAttentionStack：每个模态 token 作为 query，只关注其余模态（门控值）
-    ModalityScoreFusion：共享两层 MLP 逐模态打分，softmax 加权求和
-三模态融合（models.TriModalFusionNetwork.CMAA）与双模态 Stage-A（models.featureExtraction.StageAFeatureExtractor）共用。
-"""
+"""论文 Sec. III-C 的跨模态注意力聚合（CMAA）组件，任意模态数 M 通用："""
 import torch
 from torch import nn
 
 
 class GatedCrossModalAttention(nn.Module):
-    """
-    论文 Eq. (10)(11) 的一层门控跨模态注意力。
-        Q = W_Q q,  K = W_K C,  V = W_V C,  R = W_R C      C 为其余模态（不含自身）
-        o = (σ(R) ⊙ V)ᵀ softmax(Qᵀ K / sqrt(d_h))         softmax 在 context 模态上，σ(R) 逐维门控
-        y = LN(q + W_O concat_h(o_h))                       残差 + LayerNorm，无 FFN
-    缺失模态不作为 context；其自身输出由调用方置零。
-    """
+    """论文 Eq. (10)(11) 的一层门控跨模态注意力。"""
 
     def __init__(self, d_model: int, nhead: int = 8, dropout: float = 0.1):
         super().__init__()
@@ -66,10 +55,7 @@ class CrossModalAttentionStack(nn.Module):
 
 
 class ModalityScoreFusion(nn.Module):
-    """
-    论文 Eq. (12)：a = softmax_m(ψ(y_m))，f = Σ_m a_m y_m，ψ 为共享两层 MLP（隐层 hidden）。
-    tokens [B,M,D]，token_mask [B,M]（缺失模态得分置 -inf）。返回 (f [B,D], a [B,M])。
-    """
+    """论文 Eq. (12)：a = softmax_m(ψ(y_m))，f = Σ_m a_m y_m，ψ 为共享两层 MLP（隐层 hidden）。"""
 
     def __init__(self, d_model: int, hidden: int = 256):
         super().__init__()

@@ -1,8 +1,6 @@
-# ============================================================
 #       CPD（Conditional Pathology Decoder）：DALL·E 2 Prior 风格去噪网络
 #        输入:  x_t [B,m], cond [B,m] 或 [B,1,m], t [B]
 #        输出:  eps / v 预测 [B,m]
-# ============================================================
 
 import torch
 import torch.nn as nn
@@ -10,9 +8,7 @@ import torch.nn as nn
 from models.diffusion.denoiser import SinusoidalPosEmb, DropPath
 
 
-# ------------------------------
 # 多头 Self-Attn + FFN
-# ------------------------------
 class TransformerBlock(nn.Module):
     def __init__(self, hidden, n_heads, mlp_ratio=4.0, dropout=0.0, droppath=0.0):
         super().__init__()
@@ -46,9 +42,7 @@ class TransformerBlock(nn.Module):
         return x
 
 
-# ------------------------------
 # Cross-Attention 模块：x←cond
-# ------------------------------
 class CrossAttentionBlock(nn.Module):
     def __init__(self, hidden, n_heads, dropout=0.0, droppath=0.0):
         super().__init__()
@@ -69,10 +63,7 @@ class CrossAttentionBlock(nn.Module):
         self.drop_path_ffn = DropPath(droppath)
 
     def forward(self, x, cond):
-        """
-        x:    [B,1,H]
-        cond: [B,C,H]
-        """
+        """x:    [B,1,H]"""
         q = self.norm_q(x)
         k = self.norm_k(cond)
         v = k
@@ -150,15 +141,9 @@ class CondDenoiser_Prior(nn.Module):
         nn.init.xavier_uniform_(self.out[-1].weight)
         nn.init.zeros_(self.out[-1].bias)
 
-    # =========================================================
     # forward
-    # =========================================================
     def forward(self, x_t, t, cond, cls=None):
-        """
-        x_t:   [B, m]
-        cond:  [B, m]
-        t:     [B]
-        """
+        """x_t:   [B, m]"""
         # 支持 [B,1,m] 形式
         if x_t.dim() == 3 and x_t.size(1) == 1:
             x_t = x_t.squeeze(1)

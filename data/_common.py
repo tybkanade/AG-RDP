@@ -1,10 +1,5 @@
 # -*- coding: utf-8 -*-
-"""
-各数据集共用的预处理：
-    - load_ct_volume    : 读取 CT .npy 并归一化为 [1, T, H, W]
-    - labels_to_onehot  : 标签列 -> one-hot（非法标签为全 0）
-    - read_h5_features  : 读取 h5 中的 'features'
-"""
+"""各数据集共用的预处理："""
 import glob
 from pathlib import Path
 from typing import List, Optional, Tuple
@@ -25,14 +20,7 @@ def load_ct_volume(
     global_std: Optional[float] = None,
     minmax_range: Optional[Tuple[float, float]] = None,
 ) -> torch.Tensor:
-    """
-    读取 CT .npy (H, W, D) -> [1, T=D, H, W]。
-
-    处理顺序：window clip -> 归一化 -> 深度轴移到最前 -> （可选）H,W 插值到 112。
-    归一化：
-        use_zscore=True  : z-score；有 global_mean/std 时用全局统计量，否则逐 volume 计算
-        use_zscore=False : minmax_if_no_zscore=True 时 min-max 到 [0,1]（或 minmax_range），否则不归一化
-    """
+    """读取 CT .npy (H, W, D) -> [1, T=D, H, W]。"""
     vol = np.load(path).astype("float32")
 
     if window is not None:
@@ -83,10 +71,7 @@ def read_h5_features(h5_path: str) -> torch.Tensor:
 
 def list_case_h5(case_dir: Path, pattern: str = "*.h5", sort: bool = True,
                  raise_if_empty: bool = True, case_name: str = "") -> List[str]:
-    """
-    列出术后病理病例目录 case_dir 下的 h5 文件（按文件名排序）。
-    目录不存在或为空时：raise_if_empty=True 报错，否则返回 []。
-    """
+    """列出术后病理病例目录 case_dir 下的 h5 文件（按文件名排序）。"""
     if not case_dir.exists():
         if raise_if_empty:
             raise FileNotFoundError(f"未找到术后病理目录: {case_dir}")

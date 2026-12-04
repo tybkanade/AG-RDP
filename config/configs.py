@@ -117,29 +117,20 @@ class TriFusionConfig:
 
 @dataclass
 class DenoiserPriorConfig:
-    """
-    配置：DALL·E 2 Prior 风格的噪声预测器
-    （FiLM + Self-Attn + Cross-Attn + Transformer block）
-    """
+    """配置：DALL·E 2 Prior 风格的噪声预测器"""
 
-    # =====================================================
     # 基础维度
-    # =====================================================
     m: int = output_dim                 # x_t / x0 的维度（= 目标 embedding 768）
     cond_dim: int = output_dim          # 条件向量维度
     hidden: int = 1024                  # 主体 hidden（推荐大于 m，例如 1024）
 
-    # =====================================================
     # 时间嵌入
-    # =====================================================
     time_emb_dim: int = 256             # 时间 embedding 维度（prior 需要更大）
     time_emb_scale: float = 1.0
     time_emb_base: float = 10000.0
     time_emb_use_2pi: bool = True       # 推荐使用 2π 版本来增强周期性
 
-    # =====================================================
     # 深度 Transformer 主干（Self-Attn）
-    # =====================================================
     depth: int = 8                      # 主干总深度（DALL·E 2 = 8~12）
     n_heads: int = 16                   # Self-Attn 头数（hidden=1024 → head=16 正好）
     mlp_ratio: float = 4.0              # FFN 隐层放大倍数
@@ -147,34 +138,24 @@ class DenoiserPriorConfig:
     dropout: float = 0.1
     droppath: float = 0.1               # StochasticDepth（0.1~0.2）
 
-    # =====================================================
     # Cross-Attention（条件 → 目标）
-    # =====================================================
     cross_depth: int = 4                # Cross-Attn 层数（可以比 self-attn 少一些）
     cross_heads: int = 8                # Cross-Attn 头数
     cond_refine_heads: int = 4          # 条件 tokens 的 self-attn（refine）
 
-    # =====================================================
     # FiLM 调制（非常关键）
-    # =====================================================
     film_dim: int = 512                 # cond → gamma/beta 的中间映射维度
     film_dropout: float = 0.0
 
-    # =====================================================
     # Dropout & 正则
-    # =====================================================
     layernorm_eps: float = 1e-6
     initializer_range: float = 0.02     # 权重初始化标准差
 
-    # =====================================================
     # 类别条件（可选）
-    # =====================================================
     cls_num: int = 3
     cls_emb_dim: int = output_dim                # 用类条件时的 embedding 维度
 
-    # =====================================================
     # 功能函数（可选）
-    # =====================================================
     @classmethod
     def from_args(cls, args) -> "DenoiserPriorConfig":
         d = vars(args)
@@ -205,9 +186,7 @@ class DiffusionConfig:
     x0_stats_path: str = None
 
 
-# ----------------------
 # 训练配置
-# ----------------------
 
 
 @dataclass

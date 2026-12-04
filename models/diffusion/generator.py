@@ -1,11 +1,5 @@
 # -*- coding: utf-8 -*-
-"""
-一维条件扩散（DDPM 训练 + DDIM 采样），用于由 Stage-A condition 生成术后 WSI 特征。
-
-    train_step: p_losses（噪声/v 回归）+ 可微 DDIM 采样得到 x0_gen，用于重建损失
-    sample:     no_grad DDIM 采样，返回反标准化后的 x0_gen [B,m]
-所有计算在标准化空间：x0_norm = (x0 - mean) / std（mean/std 由 set_norm 设置）。
-"""
+"""一维条件扩散（DDPM 训练 + DDIM 采样），用于由 Stage-A condition 生成术后 WSI 特征。"""
 import math
 
 import torch
@@ -16,10 +10,7 @@ from config.configs import DiffusionConfig
 
 
 class GaussianDiffusion1D(nn.Module):
-    """
-    model: 去噪网络（CPD，models.diffusion.denoiser_DALL.CondDenoiser_Prior）
-    cfg.pred_type: "eps" 预测噪声 / "v" 预测 v = alpha*eps - sigma*x0
-    """
+    """model: 去噪网络（CPD，models.diffusion.denoiser_DALL.CondDenoiser_Prior）"""
     def __init__(self, model: nn.Module, cfg: DiffusionConfig):
         super().__init__()
         self.cfg = cfg
@@ -229,9 +220,7 @@ class GaussianDiffusion1D(nn.Module):
         return x_t * self.std + self.mean
 
     def train_step(self, x0, cond, cls=None, steps_ddim=None):
-        """
-        返回 diff_loss（噪声/v 回归）、recon_loss（可微采样 x0_gen 与 x0 的 MSE）、x0_gen（原始空间 [B,m]）。
-        """
+        """返回 diff_loss（噪声/v 回归）、recon_loss（可微采样 x0_gen 与 x0 的 MSE）、x0_gen（原始空间 [B,m]）。"""
         diff_loss = self.p_losses(x0, cond, cls)
 
         x0_gen_norm = self.sample_trainable(

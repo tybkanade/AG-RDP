@@ -10,35 +10,26 @@ __all__ = [
 ]
 
 class MaxPoolingAggregator(nn.Module):
-    """
-    使用最大池化来聚合局部特征。
-    每个病例的最终特征由所有局部特征的最大值决定。
-    """
+    """使用最大池化来聚合局部特征。"""
     def __init__(self, dim=768):
         super().__init__()
         self.dim = dim
 
     def forward(self, feats: torch.Tensor) -> torch.Tensor:
-        """
-        对每个局部特征进行最大池化，得到最终的特征表示。
-        """
+        """对每个局部特征进行最大池化，得到最终的特征表示。"""
         # feats 形状 [N, 768] -> 最大池化 [1, 768]
         # print(feats.shape)
         return torch.max(feats, dim=0, keepdim=True)[0]  # 对每个特征维度进行最大池化
 
 
 class WeightedAverageAggregator(nn.Module):
-    """
-    使用加权平均池化来聚合局部特征。
-    """
+    """使用加权平均池化来聚合局部特征。"""
     def __init__(self, dim=768):
         super().__init__()
         self.fc = nn.Linear(dim, 1)
 
     def forward(self, feats: torch.Tensor) -> torch.Tensor:
-        """
-        计算每个局部特征的权重，并根据这些权重对特征进行加权平均。
-        """
+        """计算每个局部特征的权重，并根据这些权重对特征进行加权平均。"""
         # feats 形状 [N, 768]
         scores = self.fc(feats)  # [N, 1]，计算每个局部特征的权重
 
@@ -52,12 +43,7 @@ class WeightedAverageAggregator(nn.Module):
 
 
 class GatedAttentionAggregator(nn.Module):
-    """
-    Ilse 2018（Gated-Attention MIL）:
-      h = tanh(V e) ⊙ sigmoid(U e)
-      α = softmax(w^T h)
-      z = Σ α_i e_i
-    """
+    """Ilse 2018（Gated-Attention MIL）:"""
     def __init__(self, dim=768, hidden=256):
         super().__init__()
         self.V = nn.Linear(dim, hidden)
@@ -65,10 +51,7 @@ class GatedAttentionAggregator(nn.Module):
         self.w = nn.Linear(hidden, 1, bias=False)
 
     def forward(self, feats: torch.Tensor) -> torch.Tensor:
-        """
-        ⚠ 已损坏：这里引用的 self.query / key / value / fc 在 __init__ 中并不存在
-        （__init__ 定义的是 V / U / w），调用会抛 AttributeError。当前流程只用 new_hybrid。
-        """
+        """⚠ 已损坏：这里引用的 self.query / key / value / fc 在 __init__ 中并不存在"""
         # feats 形状 [N, 768]
         query = self.query(feats)  # [N, hidden_dim]
         key = self.key(feats)      # [N, hidden_dim]
@@ -82,18 +65,14 @@ class GatedAttentionAggregator(nn.Module):
         return aggregated_feats.mean(dim=0)  # [768]
 
 class HybridAggregator(nn.Module):
-    """
-    使用混合聚合策略：最大池化 + 加权平均池化
-    """
+    """使用混合聚合策略：最大池化 + 加权平均池化"""
     def __init__(self, dim=768, hidden_dim=256, kernel_size=3):
         super().__init__()
         self.attention = WeightedAverageAggregator(dim=dim)
         self.maxpool = MaxPoolingAggregator(dim=dim)
 
     def forward(self, feats: torch.Tensor) -> torch.Tensor:
-        """
-        使用混合聚合策略：最大池化 + 加权平均
-        """
+        """使用混合聚合策略：最大池化 + 加权平均"""
         # 使用最大池化来选择最严重的局部特征
         max_feats = self.maxpool(feats)  # [1, 768]
 
@@ -108,19 +87,14 @@ class HybridAggregator(nn.Module):
 
 
 class newHybridAggregator(nn.Module):
-    """
-    使用混合聚合策略：最大池化 + 加权平均池化，返回 [1, 768]。
-    当前流程（术后 WSI 聚合 / 扩散目标）使用的就是这个聚合器（agg="new_hybrid"）。
-    """
+    """使用混合聚合策略：最大池化 + 加权平均池化，返回 [1, 768]。"""
     def __init__(self, dim=768, hidden_dim=256, kernel_size=3):
         super().__init__()
         self.attention = WeightedAverageAggregator(dim=dim)
         self.maxpool = MaxPoolingAggregator(dim=dim)
 
     def forward(self, feats: torch.Tensor) -> torch.Tensor:
-        """
-        使用混合聚合策略：最大池化 + 加权平均
-        """
+        """使用混合聚合策略：最大池化 + 加权平均"""
         # 使用最大池化来选择最严重的局部特征
         max_feats = self.maxpool(feats)  # [1, 768]
         # 使用加权平均池化来综合局部特征
@@ -131,9 +105,7 @@ class newHybridAggregator(nn.Module):
 
 
 class EnhancedHybridAggregator(nn.Module):
-    """
-    使用混合聚合策略：最大池化 + 加权平均池化 + 自适应加权
-    """
+    """使用混合聚合策略：最大池化 + 加权平均池化 + 自适应加权"""
 
     def __init__(self, dim=768, hidden_dim=256, kernel_size=3):
         super().__init__()
@@ -145,9 +117,7 @@ class EnhancedHybridAggregator(nn.Module):
         self.fc_weight = nn.Linear(dim, 1)  # 用于计算每个局部特征的重要性权重
 
     def forward(self, feats: torch.Tensor) -> torch.Tensor:
-        """
-        使用混合聚合策略：最大池化 + 加权平均 + 自适应加权
-        """
+        """使用混合聚合策略：最大池化 + 加权平均 + 自适应加权"""
         # 使用最大池化来选择最严重的局部特征
         max_feats = self.maxpool(feats)  # [1, 768]
 
@@ -165,10 +135,7 @@ class EnhancedHybridAggregator(nn.Module):
 
 
 class TransMILLiteGatedTopKAggregator(nn.Module):
-    """
-    TransMIL-Lite + Gated Top-K：
-    适合 N 很小（只有少数图像有病变信息）
-    """
+    """TransMIL-Lite + Gated Top-K："""
     def __init__(self,
                  dim=768,
                  local_hidden=256,
@@ -232,10 +199,7 @@ class TransMILLiteGatedTopKAggregator(nn.Module):
         return z
 
 class TransMILGraphAggregator(nn.Module):
-    """
-    TransMIL + Graph Attention (safe version)
-    完整支持 N=1,2,3,... 任意长度
-    """
+    """TransMIL + Graph Attention (safe version)"""
     def __init__(self, dim=768, k=3, num_layers=2, num_heads=4):
         super().__init__()
         self.dim = dim
@@ -261,10 +225,7 @@ class TransMILGraphAggregator(nn.Module):
         self.score_head = nn.Linear(dim, 1)
 
     def forward(self, feats: torch.Tensor):
-        """
-        feats: [N, D] 或 [B, N, D]
-        return: [B, D]
-        """
+        """feats: [N, D] 或 [B, N, D]"""
 
         # ---- Step 0: 标准化输入 ----
         if feats.dim() == 2:
@@ -322,9 +283,7 @@ class TransMILGraphAggregator(nn.Module):
 
 
 class TransMILMultiScaleAggregator(nn.Module):
-    """
-    多尺度 MIL：Global + Local + Coarse-to-Fine
-    """
+    """多尺度 MIL：Global + Local + Coarse-to-Fine"""
     def __init__(self, dim=768, scales=[1, 2, 4], num_heads=4):
         super().__init__()
 

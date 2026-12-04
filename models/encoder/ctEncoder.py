@@ -1,7 +1,4 @@
-"""
-CT 编码器：r3d_18（3D ResNet，首层改为单通道，BN 全部替换为 GN/IN）+ 线性投影到 out_dim。
-feature_extraction=True 时输出特征 [B,out_dim]，否则输出分类 logits。
-"""
+"""CT 编码器：r3d_18（3D ResNet，首层改为单通道，BN 全部替换为 GN/IN）+ 线性投影到 out_dim。"""
 import torch
 import torch.nn as nn
 from torchvision.models.video import r3d_18, R3D_18_Weights

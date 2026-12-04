@@ -1,13 +1,5 @@
 # -*- coding: utf-8 -*-
-"""
-CMAA：CT / 冰冻 WSI / 术后病理特征融合网络。
-
-    fusion(ct_feat, intra_wsi, post_wsi, modality_mask)
-        已编码好的三个 [B,D] 特征 -> 线性投影 -> L 层门控跨模态注意力 -> 逐模态打分加权 -> 分类
-        Stage-3 只调用这一部分（post_wsi 换成扩散生成的 x0_gen）。
-    forward(CT, intra_wsi, post_wsi_list, modality_mask)
-        端到端：内部用自带的 CTEncoder / TitanAgg 编码后再 fusion。
-"""
+"""CMAA：CT / 冰冻 WSI / 术后病理特征融合网络。"""
 from typing import Optional
 
 import torch
@@ -21,15 +13,7 @@ from utils.utils import _load_pretrained_ct_encoder, _load_pretrained_agg
 
 
 class CMAA(nn.Module):
-    """
-    论文 Sec. III-C 的 CMAA（组件见 models/common/cross_modal.py）。
-
-    forward 输入：
-        CT:            [B,1,T,H,W]
-        intra_wsi:     [B,768]            冰冻 WSI slide 特征
-        post_wsi_list: List[List[Tensor]] 每个样本若干张术后切片特征，经 TitanAgg 聚合
-    输出：dict（logits / 融合特征 / 模态权重 / 各单模态 logits）
-    """
+    """论文 Sec. III-C 的 CMAA（组件见 models/common/cross_modal.py）。"""
     def __init__(
         self,
         ct_config,
@@ -90,9 +74,7 @@ class CMAA(nn.Module):
         self.head_intra = LinearHead(in_dim=768, out_dim=self.cfg.num_classes)
 
 
-    # ---------------------------------------------------------
     # 聚合术后 WSI
-    # ---------------------------------------------------------
     def _agg_post(self, post_wsi_list):
         out = []
         for feats in post_wsi_list:
@@ -101,18 +83,7 @@ class CMAA(nn.Module):
         return torch.cat(out, dim=0)
 
     def fusion(self, ct_feat, intra_wsi, post_wsi, modality_mask=None):
-        """
-        ct_feat: [B,D]
-        intra_wsi: [B,D]
-        post_wsi: [B,D]
-
-        modality_mask:
-            [B,3]，外部传入顺序为：
-                [CT, intra, post]
-
-            进入 CMAA 内部后会转换为 token 顺序：
-                [intra, post, CT]
-        """
+        """ct_feat: [B,D]"""
 
         ct_tok = self.proj_ct(ct_feat)
         post_tok = self.proj_post(post_wsi)

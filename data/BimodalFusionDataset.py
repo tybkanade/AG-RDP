@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-"""
-Stage-1 双模态数据集：CT + 冰冻病理 TITAN slide 特征 [768]。
-"""
+"""Stage-1 双模态数据集：CT + 冰冻病理 TITAN slide 特征 [768]。"""
 import os
 from typing import Optional, Sequence, Tuple
 
@@ -15,18 +13,7 @@ from data._common import labels_to_onehot, load_ct_volume
 
 
 class BimodalFromXLSX(Dataset):
-    """
-    样本筛选：CT .npy 与冰冻 WSI .h5 都存在，且（filter_missing=True 时）标签合法；保持 Excel 原有行顺序。
-    注意：Stage-1 按样本下标保存 fixed_missing_masks.pt，Stage-2/3 用 TrimodalFromXLSX 复用，
-    两者的筛选结果与行顺序必须一致。
-
-    __getitem__ 返回 dict：
-        CT           FloatTensor [1, T, H, W]（默认 [1,49,57,57]）
-        intra_wsi    FloatTensor [768]
-        y            FloatTensor one-hot [C]（label_col 不为 None 时）
-
-    暴露 df / label_col / label2idx 供 split_dataset_stratified(_kfold) 使用。
-    """
+    """样本筛选：CT .npy 与冰冻 WSI .h5 都存在，且（filter_missing=True 时）标签合法；保持 Excel 原有行顺序。"""
 
     def __init__(self,
                  xlsx_path: str = "",

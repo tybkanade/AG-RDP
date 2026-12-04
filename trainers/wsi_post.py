@@ -1,8 +1,6 @@
 # -*- coding: utf-8 -*-
 """
 Stage-0：术后病理 WSI 单模态训练（一个病例 = 按“术后病理前缀”聚合的多张 slide）。
-预计算 TITAN slide 特征 [768]/张 -> 聚合器（PAM）-> LinearHead；只保存 model.aggregator.state_dict()，
-该聚合器在 Stage-2 中把真实术后 WSI 聚合为扩散目标 x0_real。
 
     python train.py wsi_post --agg new_hybrid --log_dir <dir>
 """
@@ -51,9 +49,7 @@ def forward_case(model: nn.Module, batch, device: str):
     return model([t.to(device) for t in batch["features_list"][0]])
 
 
-# =========================
 # 训练 / 验证（batch=1）
-# =========================
 def run_epoch(model: nn.Module, loader: DataLoader, criterion: nn.Module, optimizer, device: str,
               log_dir: str, epoch: int, split: str) -> Dict[str, float]:
     """optimizer 为 None 时做验证（no_grad + eval）"""

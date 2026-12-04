@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
-"""
-Stage-2 / Stage-3 三模态数据集：CT + 冰冻病理 slide 特征 [768] + 术后病理（多张 slide 特征）。
-"""
+"""Stage-2 / Stage-3 三模态数据集：CT + 冰冻病理 slide 特征 [768] + 术后病理（多张 slide 特征）。"""
 import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -16,17 +14,7 @@ from data._common import labels_to_onehot, list_case_h5, load_ct_volume, read_h5
 
 
 class TrimodalFromXLSX(Dataset):
-    """
-    样本筛选：CT .npy 与冰冻 WSI .h5 都存在，且（filter_missing=True 时）标签合法；保持 Excel 原有行顺序。
-    筛选规则与 BimodalFromXLSX 相同，因此样本下标与 Stage-1 的 fixed_missing_masks.pt 一一对应。
-    术后病理目录不参与筛选；__getitem__ 时若缺失/为空则报错（post_raise_empty=True）。
-
-    __getitem__ 返回 dict：
-        CT            FloatTensor [1, T, H, W]
-        intra_wsi     FloatTensor [768]               冰冻病理（术中）slide 特征
-        post_wsi_list List[FloatTensor [768]]         post_wsi_root/<术后病理前缀>/*.h5，按文件名排序
-        y             FloatTensor one-hot [C]（label_col 不为 None 时）
-    """
+    """样本筛选：CT .npy 与冰冻 WSI .h5 都存在，且（filter_missing=True 时）标签合法；保持 Excel 原有行顺序。"""
 
     def __init__(self,
                  xlsx_path: str,

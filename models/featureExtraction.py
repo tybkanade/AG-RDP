@@ -13,10 +13,7 @@ from models.common.slide_fusion import SlideFusion
 
 
 class StageAFeatureExtractor(nn.Module):
-    """
-    输出 condition_vector [B,1,m]（Stage-2 扩散条件）、condition_tokens [B,2,m]（Anchor Predictor 输入）
-    以及各模态特征 [B,m]（Stage-3 融合输入）。
-    """
+    """输出 condition_vector [B,1,m]（Stage-2 扩散条件）、condition_tokens [B,2,m]（Anchor Predictor 输入）"""
 
     def __init__(
         self,
@@ -47,16 +44,7 @@ class StageAFeatureExtractor(nn.Module):
         self.out_norm = nn.LayerNorm(self.m)
 
     def _ensure_b1m(self, feat: torch.Tensor, name: str) -> torch.Tensor:
-        """
-        将特征统一为 [B, 1, m]。
-
-        允许输入：
-            [B, m]
-            [B, 1, m]
-
-        不允许输入：
-            [B, L, m] 且 L != 1
-        """
+        """将特征统一为 [B, 1, m]。"""
         if not torch.is_tensor(feat):
             raise TypeError(f"{name} must be a torch.Tensor, got {type(feat)}")
 
@@ -89,18 +77,7 @@ class StageAFeatureExtractor(nn.Module):
         batch_size: int,
         device: torch.device,
     ) -> torch.Tensor:
-        """
-        modality_mask:
-            None: 默认两个模态都存在
-            [2]: 单个 mask，自动 expand 到 batch
-            [B,2]: 每个样本一个 mask
-
-        顺序固定为：
-            [CT, WSI_intra]
-
-        True / 1  表示存在；
-        False / 0 表示缺失。
-        """
+        """modality_mask:"""
         if modality_mask is None:
             return torch.ones(
                 batch_size,
@@ -131,9 +108,7 @@ class StageAFeatureExtractor(nn.Module):
         modality_mask: Optional[torch.Tensor] = None,
     ) -> Dict[str, torch.Tensor]:
 
-        # --------------------------------------------------
         # 1) 两个模态特征
-        # --------------------------------------------------
         CT_feat = self.ct_expert(CT)
 
         # 统一为 [B,1,m]

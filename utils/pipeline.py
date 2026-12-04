@@ -1,12 +1,5 @@
 # -*- coding: utf-8 -*-
-"""
-主流程（Stage-1 / 2 / 3）及多模态融合训练共用的工具：
-    - 标签定义、数据集构造
-    - collate（含 CT H 维中心裁剪）
-    - 加载 Stage-1 保存的固定缺失 mask
-    - Stage-A 分类模型与各类 checkpoint 加载（含按折解析 checkpoint 路径）
-    - k 折循环 / DataLoader / 最优指标跟踪 / 汇总、学习率、日志打印
-"""
+"""主流程（Stage-1 / 2 / 3）及多模态融合训练共用的工具："""
 import glob
 from functools import partial
 import json
@@ -39,15 +32,11 @@ from utils.utils import (
     update_epoch_buffers,
 )
 
-# =======================================================================
 # 类别 / 标签
-# =======================================================================
 CLASS_NAMES = ["AAH/AIS", "MIA", "AC"]   # 标签顺序：0=AAH/AIS, 1=MIA, 2=AC
 N_CLASSES = 3
 
-# =======================================================================
 # 数据集构造（Stage-1 与 Stage-2/3 的样本顺序必须一致：固定缺失 mask 按样本下标保存/复用）
-# =======================================================================
 def build_bimodal_dataset(excel: str = EXCEL, wsi_dir: str = INTRA_WSI_DIR):
     """Stage-1：CT + 冰冻 WSI 特征。返回 dict(CT, intra_wsi, y)。"""
     from data.BimodalFusionDataset import BimodalFromXLSX
@@ -84,14 +73,9 @@ def build_trimodal_dataset(excel: str = EXCEL, wsi_dir: str = INTRA_WSI_DIR,
     )
 
 
-# =======================================================================
 # CT shape 修正：少数 H=65 的 CT 中心裁剪为 H=33
-# =======================================================================
 def fix_ct_shape(x, target_h=33):
-    """
-    x: [C, D, H, W]
-    只处理 H 维：H=65 -> 中心裁剪到 33。
-    """
+    """x: [C, D, H, W]"""
     h = x.shape[-2]
 
     if h == target_h:
@@ -105,19 +89,12 @@ def fix_ct_shape(x, target_h=33):
     raise ValueError(f"CT H={h} smaller than target_h={target_h}, cannot crop.")
 
 
-# =======================================================================
 # Collate
-# =======================================================================
 LIST_KEYS = ("post_wsi_list", "wsi_list")   # 每个样本是 List[Tensor]，不能 stack
 
 
 def make_collate_fn(ct_crop_h: Optional[int] = 33):
-    """
-    通用 collate：
-        - post_wsi_list / wsi_list 保持 List[List[Tensor]]
-        - CT 在 stack 前按 ct_crop_h 做 H 维中心裁剪（ct_crop_h=None/0 表示不裁剪）
-        - 其余张量 stack，无法 stack 的保持 list
-    """
+    """通用 collate："""
     return partial(_collate, ct_crop_h=ct_crop_h)
 
 
@@ -140,19 +117,9 @@ def _collate(batch: List[dict], ct_crop_h: Optional[int]):
     return out
 
 
-# =======================================================================
 # 固定缺失 mask 管理器：直接加载 Stage-1 保存的 fixed_missing_masks.pt
-# =======================================================================
 class LoadedFixedMaskManager:
-    """
-    从 Stage-1 保存的 fixed_missing_masks.pt 中读取 masks。
-
-    要求：
-        ckpt["masks"]: [N,2] bool / 0-1 tensor
-
-    使用：
-        modality_mask = mask_manager.get(sample_indices, device=device)
-    """
+    """从 Stage-1 保存的 fixed_missing_masks.pt 中读取 masks。"""
 
     def __init__(self, mask_file: str, expected_len: Optional[int] = None,
                  expected_keys: Optional[Sequence[str]] = None):
@@ -222,17 +189,9 @@ class LoadedFixedMaskManager:
         }
 
 
-# =======================================================================
 # Stage-A + 分类头（Stage-1 训练模型）
-# =======================================================================
 class StageAClsModel(nn.Module):
-    """
-    第一阶段训练模型：
-        StageAFeatureExtractor
-            -> condition_flat [B,m]
-            -> classifier
-            -> logits [B,C]
-    """
+    """第一阶段训练模型："""
 
     def __init__(self, cfg, ct_cfg):
         super().__init__()
@@ -259,9 +218,7 @@ class StageAClsModel(nn.Module):
         return out
 
 
-# =======================================================================
 # Checkpoint 加载
-# =======================================================================
 def _extract_state_dict(ckpt):
     if isinstance(ckpt, dict):
         for key in ("model", "state_dict", "net", "module"):
@@ -271,10 +228,7 @@ def _extract_state_dict(ckpt):
 
 
 def load_best_effort(module: nn.Module, ckpt_path: Optional[str], prefix_candidates=()):
-    """
-    尽量从旧 checkpoint 中给某个子模块加载权重：
-    依次尝试原始 key、去掉 prefix 的 key，取与 module 匹配 key 最多的一组。
-    """
+    """尽量从旧 checkpoint 中给某个子模块加载权重："""
     if ckpt_path is None:
         return
 
@@ -327,10 +281,7 @@ def load_best_effort(module: nn.Module, ckpt_path: Optional[str], prefix_candida
 
 def _load_submodule_from_ckpt(submodule: nn.Module, ckpt_path: str, prefix: str, tag: str,
                               skip_prefixes: Sequence[str] = (), device="cuda"):
-    """
-    从完整模型 checkpoint 中按 prefix（如 "stage_a."）加载某个子模块；
-    也兼容 checkpoint 直接保存该子模块 state_dict 的情况。
-    """
+    """从完整模型 checkpoint 中按 prefix（如 "stage_a."）加载某个子模块；"""
     if not os.path.isfile(ckpt_path):
         raise FileNotFoundError(f"{tag} checkpoint not found: {ckpt_path}")
 
@@ -377,12 +328,7 @@ def _load_submodule_from_ckpt(submodule: nn.Module, ckpt_path: str, prefix: str,
 
 
 def resolve_fold_ckpt(path: Optional[str], fold_id: int) -> Optional[str]:
-    """
-    按折解析 checkpoint 路径：
-        - 含 {fold_id} 的模板        -> 代入折号
-        - 目录（某次 k 折运行的根目录）-> <dir>/fold_k/checkpoints/last.pth
-        - 具体文件                   -> 原样返回（所有折共用同一个文件）
-    """
+    """按折解析 checkpoint 路径："""
     if path is None:
         return None
     path = path.format(fold_id=fold_id)
@@ -403,11 +349,7 @@ def load_stage_a_from_stage1_ckpt(model, ckpt_path: str, device="cuda"):
 
 
 def load_diff_from_stage2_ckpt(model, ckpt_path: str, device="cuda"):
-    """
-    从 Stage-2 checkpoint 中加载 model.diff（不加载 gen_classifier）。
-    checkpoint 为残差生成（payload 有 residual，含 anchor.*）时同时开启并严格加载 Anchor，
-    此时 diff 的 mean/std buffer 是残差 r 的统计量。
-    """
+    """从 Stage-2 checkpoint 中加载 model.diff（不加载 gen_classifier）。"""
     _load_submodule_from_ckpt(model.diff, ckpt_path, prefix="diff.", tag="Stage-2 Diff", device=device)
     ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=False)
     mode = ckpt.get("residual") if isinstance(ckpt, dict) else None
@@ -425,14 +367,9 @@ def load_titanagg_from_ckpt(model, ckpt_path: Optional[str], device="cuda"):
     _load_pretrained_agg(model.TitanAgg, ckpt_path)
 
 
-# =======================================================================
 # 学习率 / 汇总
-# =======================================================================
 def build_param_groups(module_lrs: Sequence[Tuple[str, nn.Module, float]], weight_decay: float) -> List[dict]:
-    """
-    分模块学习率：module_lrs = [(name, module, lr), ...]。
-    lr > 0 的模块解冻并加入优化器；lr <= 0 的模块冻结（requires_grad=False）。
-    """
+    """分模块学习率：module_lrs = [(name, module, lr), ...]。"""
     groups = []
     for name, module, lr in module_lrs:
         params = list(module.parameters())
@@ -461,9 +398,7 @@ def build_warmup_cosine(optimizer, num_epochs: int, warmup_epochs: int = 5, min_
     return optim.lr_scheduler.LambdaLR(optimizer, lr_lambda=lr_lambda)
 
 
-# =======================================================================
 # 数据划分：5 折交叉验证
-# =======================================================================
 def sample_keys(dataset) -> List[str]:
     """样本主键：病例表的 ID 列；术后 WSI 数据集没有 ID，用 术后病理前缀（与 ID 一一对应）。"""
     df = dataset.df
@@ -473,11 +408,7 @@ def sample_keys(dataset) -> List[str]:
 
 
 def _canonical_chunks(n_chunks: int, seed: int, excel: str) -> Dict[str, int]:
-    """
-    k 折划分的统一分块：按 EXCEL 的 术后病理诊断类型 分层，每类打乱后均分成 n_chunks 块。
-    返回 {ID: chunk}，同时提供 {术后病理前缀: chunk}，使 CT / 冰冻 / 术后 WSI 各数据集的划分完全一致
-    （不依赖各数据集内部的样本顺序与 label2idx）。
-    """
+    """k 折划分的统一分块：按 EXCEL 的 术后病理诊断类型 分层，每类打乱后均分成 n_chunks 块。"""
     import pandas as pd
     df = pd.read_excel(excel)
     rng = np.random.default_rng(seed)
@@ -507,10 +438,7 @@ def split_41(dataset, fold_id: int, n_folds: int = 5, seed: int = 42) -> Tuple[l
 
 def iter_folds(dataset, n_folds: int, seed: int, log_dir: str, only: Optional[Sequence[int]] = None,
                **_) -> Iterator[Tuple[int, list, list, str, str]]:
-    """
-    4:1 k 折迭代：yield (fold_id, train_idx, test_idx, fold_dir, ckpt_dir)，并创建 fold_dir/checkpoints。
-    only: 只跑指定折（1-based）。
-    """
+    """4:1 k 折迭代：yield (fold_id, train_idx, test_idx, fold_dir, ckpt_dir)，并创建 fold_dir/checkpoints。"""
     os.makedirs(log_dir, exist_ok=True)
     for fold_id in range(1, n_folds + 1):
         if only and fold_id not in only:
@@ -530,11 +458,7 @@ def iter_folds(dataset, n_folds: int, seed: int, log_dir: str, only: Optional[Se
 
 def make_loaders(dataset, train_idx, val_idx, collate_fn, num_workers: int, indexed: bool = True,
                  batch_size: int = 1):
-    """
-    train / val DataLoader（默认 batch_size=1，与历史实验一致）。
-    indexed=True 时用 IndexedSubset，在 batch 中附带原始样本下标 "__sample_index__"（固定缺失 mask 需要）。
-    batch_size > 1 时最后一个 batch 可能不满（drop_last=False）。
-    """
+    """train / val DataLoader（默认 batch_size=1，与历史实验一致）。"""
     from torch.utils.data import Subset
     wrap = IndexedSubset if indexed else Subset
     kw = dict(batch_size=batch_size, num_workers=num_workers, pin_memory=True, collate_fn=collate_fn)
@@ -586,10 +510,7 @@ def random_ct_flip(CT: torch.Tensor) -> torch.Tensor:
 
 
 def random_modality_drop(mask: torch.Tensor, p: float) -> torch.Tensor:
-    """
-    训练时的模态 dropout（n 个模态通用）：每个样本以概率 p 换成一个随机的"非空、非全"模态子集（与原 mask 取交），
-    至少保留 1 个模态；验证 / 测试不使用。防止融合只依赖某一个模态，起正则作用。mask [B,n] bool。
-    """
+    """训练时的模态 dropout（n 个模态通用）：每个样本以概率 p 换成一个随机的"非空、非全"模态子集（与原 mask 取交），"""
     if p <= 0:
         return mask
     B, n = mask.shape
@@ -621,11 +542,7 @@ def autocast_ctx(device: str):
 
 def run_supervised_epoch(model, loader, forward_fn, criterion, device, epoch, log_dir,
                          optimizer=None, num_classes: int = N_CLASSES, split: Optional[str] = None):
-    """
-    端到端多模态融合模型的一个 epoch（optimizer=None 为验证）。
-        forward_fn(model, batch, device) -> logits
-    非有限 logits / loss 的 batch 会被跳过；loss 为 epoch 内求和。
-    """
+    """端到端多模态融合模型的一个 epoch（optimizer=None 为验证）。"""
     train = optimizer is not None
     model.train(train)
     total_loss = 0.0

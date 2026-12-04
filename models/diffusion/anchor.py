@@ -1,15 +1,5 @@
 # -*- coding: utf-8 -*-
-"""
-Anchor Predictor（论文 Eq. anchor_residual）。
-
-    z_anchor = intra + W · Drop(LN(intra)) + b          hidden = 0（论文最终结构，线性）
-             = intra + W2 · Drop[ReLU(W1 · LN(intra))]  hidden > 0（对比用的残差 MLP）
-    r        = x0_real - z_anchor                            扩散模型学习生成 r（在 r 的逐维 z-score 空间中）
-    x0_gen   = z_anchor + r̂                                 送入下游（gen_classifier / Stage-3 CMAA）
-
-intra 与术后 WSI 同为 TITAN 768 维 slide 特征，所以以 intra 为 skip 基底。
-Anchor 由 train.py anchor 单独训练（trainers/anchor.py），Stage-2 用 --anchor_ckpt 加载后冻结。
-"""
+"""Anchor Predictor（论文 Eq. anchor_residual）。"""
 import torch
 import torch.nn as nn
 import torch.nn.functional as F

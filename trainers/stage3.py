@@ -2,12 +2,6 @@
 """
 Stage-3：最终融合分类（CMAA）。
 
-    Stage-A（Stage-1 权重，冻结）       -> CT 特征 / 冰冻 WSI 特征 [B,m]，以及 condition_vector
-    Anchor + 扩散模型（Stage-2，冻结）  -> 伪术后病理特征 x0_gen = z_anchor + r̂ [B,m]
-    CMAA.fusion([CT, 冰冻 WSI, x0_gen]) -> logits（CMAA 可由 --fusion_ckpt 初始化）
-
-只训练 CMAA 和可选的生成残差门控；推理时不需要真实术后病理，术后特征由扩散模型采样生成。
-
     python train.py stage3 --stage2_ckpt <stage2_run> --stage1_ckpt <stage1_run> ...
 """
 from copy import copy
@@ -164,12 +158,7 @@ def load_fusion_from_ckpt(model, ckpt_path: Optional[str], device="cuda"):
 @torch.no_grad()
 def build_stage3_features(model, CT, WSI_intra_feat, modality_mask, sample_steps: int,
                           n_samples: int = 1, ablation_mode: str = "full"):
-    """
-    Stage-A + 扩散采样（不求梯度）。
-    返回 CT_feat, WSI_feat, [x0_gen × n_samples]（均 [B,m]）与三模态 mask [B,3]
-    Anchor 基底、生成特征列表与三模态 mask（顺序 [CT, WSI_intra, x0_gen]）。
-    Stage-A 只算一次，扩散模型以同一 condition 独立采样 n_samples 次。
-    """
+    """Stage-A + 扩散采样（不求梯度）。"""
     stage_a_out = model._forward_first(CT=CT, WSI_intra_feat=WSI_intra_feat, modality_mask=modality_mask)
     if ablation_mode == "anchor_only":
         if model.anchor is None:
@@ -190,11 +179,7 @@ def build_stage3_features(model, CT, WSI_intra_feat, modality_mask, sample_steps
 def run_epoch_stage3(model, loader, mask_manager, device, epoch, log_dir, sample_steps, optimizer=None,
                      n_val_samples=1, split=None, modality_dropout=0.0, ablation_mode="full",
                      ablation_classifier=None, importance_export_path=None, sample_ids=None):
-    """
-    optimizer 为 None 时为验证。Stage-A / 扩散冻结，no_grad 采样 x0_gen 后训练 CMAA。
-    验证时 x0_gen 采样 n_val_samples 次，对融合后的 softmax 概率取平均；不使用真实术后 WSI。
-    返回的 loss 为按 batch 数平均。
-    """
+    """optimizer 为 None 时为验证。Stage-A / 扩散冻结，no_grad 采样 x0_gen 后训练 CMAA。"""
     train = optimizer is not None
     split = split or ("train" if train else "val")
     if train:

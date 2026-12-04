@@ -2,12 +2,7 @@
 """
 Anchor Predictor 训练（Stage-2 --residual 用 --anchor_ckpt 加载）。
 
-    冻结 Stage-A（--stage1_ckpt）编码 CT / 冰冻 WSI -> condition_tokens；冻结 TitanAgg 聚合术后 WSI -> x0_real
-    Anchor（models/diffusion/anchor.py）回归 x0_real：min ‖(z_anchor - x0_real) / σ_x0‖²
-    固定训练 --epochs 个 epoch，逐 epoch 记录评估折 z-score 空间 R²
-
     python train.py anchor --stage1_ckpt ... --log_dir <dir>   # -> fold_k/anchor.pth, fold_k/anchor_results.json
-特征缓存在 fold_k/anchor_cache.pt。
 """
 import json
 import os
