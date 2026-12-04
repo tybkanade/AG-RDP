@@ -19,10 +19,10 @@ from data.TitanPostSlideDataset import PostOpWSIPrefixDataset
 from models.common.agg import AGGREGATORS
 from models.common.common import TitanWithAggregator
 from utils.pipeline import (
-    N_CLASSES, BestTracker, iter_folds, print_epoch, save_kfold_summary,
+    N_CLASSES, final_stats, iter_folds, print_epoch, save_kfold_summary,
 )
 from utils.utils import (
-    FocalCrossEntropyLoss, _maybe_save_topk, compute_epoch_metrics_macro, save_epoch_metrics, set_seed,
+    FocalCrossEntropyLoss, compute_epoch_metrics_macro, save_last_ckpt, save_epoch_metrics, set_seed,
     update_epoch_buffers,
 )
 
@@ -35,7 +35,6 @@ def add_args(p):
     p.add_argument("--epochs", type=int, default=60)
     p.add_argument("--lr", type=float, default=1e-4)
     p.add_argument("--weight_decay", type=float, default=1e-5)
-    p.add_argument("--topk", type=int, default=5, help="保留 val acc 最高的 K 个 checkpoint")
     p.add_argument("--num_workers", type=int, default=8)
     p.add_argument("--folds", type=int, nargs="*", default=None, help="只跑指定折（1-based），默认全部")
     p.add_argument("--seed", type=int, default=42)
@@ -86,7 +85,7 @@ def run_epoch(model: nn.Module, loader: DataLoader, criterion: nn.Module, optimi
 
 
 def train_one_split(args, train_set, val_set, log_dir: str, device: str):
-    """训练一个 train/test 划分，返回最佳 epoch 的评估指标"""
+    """训练一个 train/test 划分，返回最后一个 epoch 的评估指标"""
     ckpt_dir = os.path.join(log_dir, "checkpoints")
     os.makedirs(ckpt_dir, exist_ok=True)
 
@@ -100,21 +99,18 @@ def train_one_split(args, train_set, val_set, log_dir: str, device: str):
     optimizer = optim.AdamW(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)
     scheduler = optim.lr_scheduler.StepLR(optimizer, step_size=5, gamma=0.5)
 
-    topk_ckpts = []
-    best = BestTracker()
     for epoch in range(1, args.epochs + 1):
         train_stats = run_epoch(model, train_loader, criterion, optimizer, device, log_dir, epoch, split="train")
         val_stats = run_epoch(model, val_loader, criterion, None, device, log_dir, epoch, split="val")
         scheduler.step()
 
         print_epoch(epoch, train_stats, val_stats, extra=f"lr={optimizer.param_groups[0]['lr']:.2e}")
-        best.update(val_stats)
 
         # 只存聚合器权重（下游 --agg_ckpt 格式）
         ckpt_payload = {"epoch": epoch, "val_acc": float(val_stats["acc"]), "model": model.aggregator.state_dict()}
-        _maybe_save_topk(ckpt_dir, args.topk, topk_ckpts, epoch, float(val_stats["acc"]), ckpt_payload)
 
-    return best.stats
+    save_last_ckpt(ckpt_dir, ckpt_payload)
+    return final_stats(val_stats)
 
 
 def run(args):
@@ -123,9 +119,9 @@ def run(args):
 
     dataset = PostOpWSIPrefixDataset()
 
-    fold_best_results = []
+    fold_results = []
     for fold_id, train_idx, val_idx, fold_dir, _ in iter_folds(dataset, args.kfold, args.seed, args.log_dir, args.folds):
-        best = train_one_split(args, Subset(dataset, train_idx), Subset(dataset, val_idx), fold_dir, device)
-        print(f"[Fold {fold_id}] Best Acc = {best['acc']:.4f}")
-        fold_best_results.append(best)
-    save_kfold_summary(args.log_dir, fold_best_results)
+        final = train_one_split(args, Subset(dataset, train_idx), Subset(dataset, val_idx), fold_dir, device)
+        print(f"[Fold {fold_id}] Final Acc = {final['acc']:.4f}")
+        fold_results.append(final)
+    save_kfold_summary(args.log_dir, fold_results)

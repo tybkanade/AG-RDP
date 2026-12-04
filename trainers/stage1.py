@@ -20,12 +20,12 @@ from config.paths import EXCEL, INTRA_WSI_DIR, CT_PRETRAINED
 from models.common.slide_fusion import FUSION_TYPES
 from utils.missing_modality import FixedMissingMaskManager, MODALITY_NAMES, apply_missing_to_inputs, ensure_wsi_b1m
 from utils.pipeline import (
-    N_CLASSES, BestTracker, StageAClsModel, autocast_ctx, build_param_groups, build_bimodal_dataset,
+    final_stats, N_CLASSES, StageAClsModel, autocast_ctx, build_param_groups, build_bimodal_dataset,
     build_warmup_cosine, iter_folds, load_best_effort, make_collate_fn, make_loaders,
     print_epoch, random_modality_drop, resolve_fold_ckpt, sample_keys, save_kfold_summary,
 )
 from utils.utils import (
-    FocalCrossEntropyLoss, _maybe_save_topk, compute_epoch_metrics_macro, ensure_finite,
+    save_last_ckpt, FocalCrossEntropyLoss, compute_epoch_metrics_macro, ensure_finite,
     sanitize_logits_for_metrics, save_epoch_metrics, set_seed, update_epoch_buffers,
 )
 
@@ -142,7 +142,6 @@ def add_args(p):
     p.add_argument("--cmaa_heads", type=int, default=8, help="双模态 CMAA 头数")
     p.add_argument("--cmaa_dropout", type=float, default=0.1, help="CMAA 注意力 dropout")
     p.add_argument("--fusion_type", choices=FUSION_TYPES, default="cmaa")
-    p.add_argument("--topk", type=int, default=3)
     p.add_argument("--n_folds", type=int, default=5)
     p.add_argument("--folds", type=int, nargs="*", default=None, help="只跑指定折（1-based），默认全部")
     p.add_argument("--num_workers", type=int, default=8)
@@ -169,7 +168,7 @@ def run(args):
                 **fixed_missing_meta}, mask_file)
 
     collate_fn = make_collate_fn(ct_crop_h=args.ct_crop_h)
-    fold_best_results = []
+    fold_results = []
 
     for fold_id, train_idx, val_idx, fold_dir, ckpt_dir in iter_folds(full_ds, args.n_folds, args.seed,
                                                                         args.log_dir, args.folds):
@@ -195,8 +194,6 @@ def run(args):
             ("classifier", model.classifier, args.lr),
         ], args.weight_decay))
         scheduler = build_warmup_cosine(optimizer, args.epochs, args.warmup_epochs)
-        best = BestTracker()
-        topk_ckpts = []
 
         for epoch in range(1, args.epochs + 1):
             train_stats = train_one_epoch(model, train_loader, optimizer, mask_manager, device, fold_dir, epoch,
@@ -205,16 +202,15 @@ def run(args):
             scheduler.step()
 
             print_epoch(epoch, train_stats, val_stats)
-            best.update(val_stats)
 
             ckpt_payload = {"epoch": epoch, "val_acc": float(val_stats["acc"]), "model": model.state_dict(),
                             "fixed_missing": fixed_missing_meta,
                             "stage_a_cmaa_layers": args.cmaa_layers, "stage_a_cmaa_heads": args.cmaa_heads,
                             "stage_a_cmaa_dropout": args.cmaa_dropout, "stage_a_fusion_type": args.fusion_type}
-            _maybe_save_topk(ckpt_dir, args.topk, topk_ckpts, epoch, float(val_stats["acc"]), ckpt_payload)
 
-        print(f"[Fold {fold_id}] Best Val Acc = {best.acc:.4f}")
-        fold_best_results.append(best.stats)
+        save_last_ckpt(ckpt_dir, ckpt_payload)
+        print(f"[Fold {fold_id}] Final Acc = {val_stats['acc']:.4f}")
+        fold_results.append(final_stats(val_stats))
 
-    save_kfold_summary(args.log_dir, fold_best_results,
+    save_kfold_summary(args.log_dir, fold_results,
                        fixed_missing={**fixed_missing_meta, "mask_file": mask_file})

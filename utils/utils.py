@@ -153,8 +153,6 @@ def save_epoch_metrics(log_dir: str, split: str, epoch: int, metrics: dict):
         precision, recall, f1, auroc, auprc_macro, cm_r_c...；metrics 中没有的列写 nan。
     """
     os.makedirs(log_dir, exist_ok=True)
-    if split == "val":
-        split = "test"
     path = os.path.join(log_dir, f"metrics_{split}.txt")
 
     # ----------- 读取指标值（缺省为 nan）-----------
@@ -258,55 +256,11 @@ def format_confusion_matrix(cm, labels=("AAH/AIS", "MIA", "AC"), col_width=6):
 # =======================================================================
 # Checkpoint
 # =======================================================================
-def _maybe_save_topk(ckpt_dir: str, k: int, topk_list: list, cur_epoch: int, cur_acc: float, payload: dict):
-    """
-    只保留 val acc 最高的 k 个 checkpoint：{ckpt_dir}/ckpt_epoch{EEE}_acc{A.AAAA}.pth。
-    topk_list 由调用方持有（每折一个空列表），元素 {"epoch", "acc", "path"}，按 acc 降序。
-    acc 严格高于当前第 k 名才会保存；列表同步写到 {ckpt_dir}/best_top3.json（文件名固定，与 k 无关）。
-    """
-    # 生成当次待保存文件名
-    safe_acc = f"{cur_acc:.4f}"
-    save_path = os.path.join(ckpt_dir, f"ckpt_epoch{cur_epoch:03d}_acc{safe_acc}.pth")
-
-    # 如果当前 epoch 已存在记录且更好/相同则先移除旧的（极少见，但保持幂等）
-    for i, it in enumerate(topk_list):
-        if it["epoch"] == cur_epoch:
-            try:
-                if os.path.exists(it["path"]) and it["path"] != save_path:
-                    os.remove(it["path"])
-            except Exception:
-                pass
-            topk_list.pop(i)
-            break
-
-    # 如果还没达到 k 个，或者当前 acc 比最差的更高，就纳入
-    need_add = (len(topk_list) < k) or (cur_acc > min(topk_list, key=lambda x: x["acc"])["acc"])
-    rank = lambda x: (-x["acc"], x["epoch"])
-
-    if need_add:
-        # 先保存当前 checkpoint
-        torch.save(payload, save_path)
-
-        # 放入列表并排序（按 acc 降序），best_top3.json 第一项即下游加载的权重
-        topk_list.append({"epoch": cur_epoch, "acc": float(cur_acc), "path": save_path})
-        topk_list.sort(key=rank)
-
-        # 如果超过 k 个，删除最差的权重文件
-        while len(topk_list) > k:
-            worst = topk_list.pop(-1)
-            try:
-                if os.path.exists(worst["path"]):
-                    os.remove(worst["path"])
-            except Exception:
-                pass
-
-        # 同步写一个 JSON 方便后续查看/复现实验
-        meta_path = os.path.join(ckpt_dir, "best_top3.json")
-        with open(meta_path, "w", encoding="utf-8") as f:
-            json.dump(
-                [{"epoch": it["epoch"], "acc": round(it["acc"], 6), "path": os.path.basename(it["path"])} for it in topk_list],
-                f, ensure_ascii=False, indent=2
-            )
+def save_last_ckpt(ckpt_dir: str, payload: dict) -> str:
+    """训练结束后保存最后一个 epoch 的权重：{ckpt_dir}/last.pth。"""
+    path = os.path.join(ckpt_dir, "last.pth")
+    torch.save(payload, path)
+    return path
 
 
 # =======================================================================

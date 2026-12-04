@@ -11,7 +11,7 @@ Stage-2：残差扩散（CPD）生成伪术后病理特征。
 - 复用 Stage-1 的 fixed_missing_masks.pt。
 
     python train.py stage2 --stage1_ckpt <stage1_run> --agg_ckpt <agg_run> --x0_stats_root <x0_stats> \
-        --residual intra --anchor_ckpt <anchor_dir>/fold_{fold_id}/sel_intra.pth
+        --residual intra --anchor_ckpt <anchor_dir>/fold_{fold_id}/anchor.pth
 """
 import os
 
@@ -24,12 +24,12 @@ from config.paths import EXCEL, INTRA_WSI_DIR, POST_WSI_ROOT, AGG_PRETRAINED, X0
 from models.integrated_model import PostOpGenAndCls
 from utils.missing_modality import apply_missing_to_inputs, ensure_wsi_b1m
 from utils.pipeline import (
-    N_CLASSES, BestTracker, LoadedFixedMaskManager, sample_keys, autocast_ctx, build_trimodal_dataset, iter_folds,
+    final_stats, N_CLASSES, LoadedFixedMaskManager, sample_keys, autocast_ctx, build_trimodal_dataset, iter_folds,
     build_param_groups, load_stage_a_from_stage1_ckpt, make_fusion_cfg, stage_a_arch, load_titanagg_from_ckpt, make_collate_fn, make_loaders,
     print_epoch, resolve_fold_ckpt, save_kfold_summary, trainable_params,
 )
 from utils.utils import (
-    FocalCrossEntropyLoss, _maybe_save_topk, compute_epoch_metrics_macro, ensure_finite, freeze_module,
+    save_last_ckpt, FocalCrossEntropyLoss, compute_epoch_metrics_macro, ensure_finite, freeze_module,
     sanitize_logits_for_metrics, save_epoch_metrics, set_seed, unfreeze_classifier, update_epoch_buffers,
 )
 from trainers.stage2_residual import add_residual_args, setup_residual
@@ -250,7 +250,6 @@ def add_args(p):
                    help="训练时 recon_loss 的可微 DDIM 采样步数")
     p.add_argument("--val_sample_steps", type=int, default=None,
                    help="验证时 DDIM 采样步数，默认与 --train_ddim_steps 相同")
-    p.add_argument("--topk", type=int, default=3)
     p.add_argument("--n_folds", type=int, default=5)
     p.add_argument("--folds", type=int, nargs="*", default=None, help="只跑指定折（1-based），默认全部")
     p.add_argument("--num_workers", type=int, default=8)
@@ -269,7 +268,7 @@ def run(args):
     mask_manager = LoadedFixedMaskManager(mask_file=args.stage1_mask_file, expected_len=len(full_ds),
                                   expected_keys=sample_keys(full_ds))
     collate_fn = make_collate_fn(ct_crop_h=33)
-    fold_best_results = []
+    fold_results = []
 
     for fold_id, train_idx, val_idx, fold_dir, ckpt_dir in iter_folds(full_ds, args.n_folds, args.seed,
                                                                         args.log_dir, args.folds):
@@ -300,8 +299,6 @@ def run(args):
             ("stage_a", model.stage_a, args.lr_stage_a),
         ], args.weight_decay))
         optimizer_cls = optim.AdamW(model.gen_classifier.parameters(), lr=args.lr_cls, weight_decay=args.weight_decay)
-        best = BestTracker()
-        topk_ckpts = []
 
         for epoch in range(1, args.epochs + 1):
             if epoch == args.cls_start_epoch:
@@ -318,7 +315,6 @@ def run(args):
                                                   feature_export_dir=args.feature_export_dir,
                                                   fold_id=fold_id, sample_ids=sample_keys(full_ds))
             print_epoch(epoch, train_stats, val_stats)
-            best.update(val_stats)
 
             ckpt_payload = {"epoch": epoch, "val_acc": float(val_stats["acc"]), "model": model.state_dict(),
                             "stage1_ckpt": stage1_ckpt, "stage1_mask_file": args.stage1_mask_file,
@@ -327,10 +323,10 @@ def run(args):
                             "anchor_dropout": model.anchor.drop.p if model.anchor is not None else None,
                             "anchor_hidden": model.anchor.hidden if model.anchor is not None else None,
                             **args.stage_a_arch}
-            _maybe_save_topk(ckpt_dir, args.topk, topk_ckpts, epoch, float(val_stats["acc"]), ckpt_payload)
 
-        print(f"[Fold {fold_id}] Best Val Acc = {best.acc:.4f}")
-        fold_best_results.append(best.stats)
+        save_last_ckpt(ckpt_dir, ckpt_payload)
+        print(f"[Fold {fold_id}] Final Acc = {val_stats['acc']:.4f}")
+        fold_results.append(final_stats(val_stats))
 
-    save_kfold_summary(args.log_dir, fold_best_results,
+    save_kfold_summary(args.log_dir, fold_results,
                        stage1_mask_file=args.stage1_mask_file, stage1_ckpt_template=args.stage1_ckpt)

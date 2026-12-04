@@ -381,8 +381,7 @@ def resolve_fold_ckpt(path: Optional[str], fold_id: int) -> Optional[str]:
     """
     按折解析 checkpoint 路径：
         - 含 {fold_id} 的模板        -> 代入折号
-        - 目录（某次 k 折运行的根目录）-> <dir>/fold_k/checkpoints 下 val acc 最高的权重
-                                       （优先读 best_top3.json，否则按文件名中的 acc 选）
+        - 目录（某次 k 折运行的根目录）-> <dir>/fold_k/checkpoints/last.pth
         - 具体文件                   -> 原样返回（所有折共用同一个文件）
     """
     if path is None:
@@ -390,28 +389,12 @@ def resolve_fold_ckpt(path: Optional[str], fold_id: int) -> Optional[str]:
     path = path.format(fold_id=fold_id)
     if not os.path.isdir(path):
         return path
-
-    ckpt_dir = os.path.join(path, f"fold_{fold_id}", "checkpoints")
-    if not os.path.isdir(ckpt_dir):
-        ckpt_dir = os.path.join(path, "checkpoints") if os.path.isdir(os.path.join(path, "checkpoints")) else path
-
-    index = os.path.join(ckpt_dir, "best_top3.json")
-    if os.path.isfile(index):
-        with open(index, encoding="utf-8") as f:
-            for item in json.load(f):          # 已按 acc 降序
-                cand = os.path.join(ckpt_dir, item["path"])
-                if os.path.isfile(cand):
-                    return cand
-
-    files = glob.glob(os.path.join(ckpt_dir, "*.pth"))
-    if not files:
-        raise FileNotFoundError(f"No checkpoint found for fold {fold_id} under {path}")
-
-    def acc_of(p):
-        m = re.search(r"acc([0-9.]+)\.pth$", os.path.basename(p))
-        return float(m.group(1)) if m else -1.0
-
-    return max(files, key=acc_of)
+    for cand in (os.path.join(path, f"fold_{fold_id}", "checkpoints", "last.pth"),
+                 os.path.join(path, "checkpoints", "last.pth"),
+                 os.path.join(path, "last.pth")):
+        if os.path.isfile(cand):
+            return cand
+    raise FileNotFoundError(f"No checkpoint found for fold {fold_id} under {path}")
 
 
 def load_stage_a_from_stage1_ckpt(model, ckpt_path: str, device="cuda"):
@@ -479,22 +462,8 @@ def build_warmup_cosine(optimizer, num_epochs: int, warmup_epochs: int = 5, min_
     return optim.lr_scheduler.LambdaLR(optimizer, lr_lambda=lr_lambda)
 
 
-def best_stats(val_stats: dict) -> dict:
+def final_stats(val_stats: dict) -> dict:
     return {m: float(val_stats[m]) for m in SUMMARY_METRICS}
-
-
-class BestTracker:
-    """记录评估折 acc 最高的 epoch 指标。"""
-
-    def __init__(self):
-        self.acc = 0.0
-        self.stats = None
-
-    def update(self, val_stats: dict) -> None:
-        if self.stats is None or val_stats["acc"] > self.acc:
-            self.acc = val_stats["acc"]
-            self.stats = best_stats(val_stats)
-        print(f"Best acc = {self.acc:.4f}")
 
 
 # =======================================================================
@@ -640,16 +609,6 @@ def random_modality_drop(mask: torch.Tensor, p: float) -> torch.Tensor:
     return torch.where(empty.unsqueeze(1), mask, out)
 
 
-def best_ckpt_in(ckpt_dir: str) -> str:
-    """本折 checkpoints 目录中 acc 最高的权重（读 best_top3.json，已按 acc 降序）。"""
-    with open(os.path.join(ckpt_dir, "best_top3.json"), encoding="utf-8") as f:
-        for item in json.load(f):
-            cand = os.path.join(ckpt_dir, item["path"])
-            if os.path.isfile(cand):
-                return cand
-    raise FileNotFoundError(f"no checkpoint in {ckpt_dir}")
-
-
 def _mean_std(results: List[dict]) -> Tuple[dict, dict]:
     results = [f for f in results if f is not None]
     if not results:
@@ -658,11 +617,11 @@ def _mean_std(results: List[dict]) -> Tuple[dict, dict]:
             {m: float(np.std([f[m] for f in results])) for m in SUMMARY_METRICS})
 
 
-def save_kfold_summary(log_dir: str, fold_best_results: List[dict], **extra) -> dict:
-    """写 {log_dir}/kfold_summary.json：各折最优 epoch 的指标及其 mean / std。"""
-    mean, std = _mean_std(fold_best_results)
+def save_kfold_summary(log_dir: str, fold_results: List[dict], **extra) -> dict:
+    """写 {log_dir}/kfold_summary.json：各折最后一个 epoch 的指标及其 mean / std。"""
+    mean, std = _mean_std(fold_results)
     summary = {"split": "41",
-               "test_results": fold_best_results, "test_mean": mean, "test_std": std}
+               "test_results": fold_results, "test_mean": mean, "test_std": std}
     summary.update(extra)
 
     with open(os.path.join(log_dir, "kfold_summary.json"), "w", encoding="utf-8") as f:

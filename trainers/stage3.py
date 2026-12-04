@@ -26,14 +26,14 @@ from config.paths import EXCEL, INTRA_WSI_DIR, AGG_PRETRAINED, X0_STATS_ROOT, ST
 from models.integrated_model import generated_fusion_mask
 from trainers.stage2 import build_model, masked_inputs
 from utils.pipeline import (
-    N_CLASSES, BestTracker, LoadedFixedMaskManager, sample_keys, autocast_ctx, best_stats, build_bimodal_dataset,
+    final_stats, N_CLASSES, LoadedFixedMaskManager, sample_keys, autocast_ctx, build_bimodal_dataset,
     add_fusion_args, build_param_groups, fusion_arch, stage_a_arch,
     build_warmup_cosine, iter_folds, load_diff_from_stage2_ckpt, load_stage_a_from_stage1_ckpt,
     load_titanagg_from_ckpt, make_collate_fn, make_loaders, print_epoch, random_modality_drop, resolve_fold_ckpt,
     save_kfold_summary, trainable_params,
 )
 from utils.utils import (
-    _maybe_save_topk, compute_epoch_metrics_macro, ensure_finite, freeze_module,
+    save_last_ckpt, compute_epoch_metrics_macro, ensure_finite, freeze_module,
     sanitize_logits_for_metrics, save_epoch_metrics, set_seed, update_epoch_buffers,
 )
 
@@ -334,7 +334,6 @@ def add_args(p):
     add_fusion_args(p)
     p.add_argument("--n_val_samples", type=int, default=5,
                    help="验证 / 测试时 x0_gen 独立采样次数，对融合后的 softmax 概率取平均（1 = 单次采样）")
-    p.add_argument("--topk", type=int, default=3)
     p.add_argument("--n_folds", type=int, default=5)
     p.add_argument("--folds", type=int, nargs="*", default=None, help="只跑指定折（1-based），默认全部")
     p.add_argument("--num_workers", type=int, default=8)
@@ -358,7 +357,7 @@ def run(args):
     print(json.dumps(mask_manager.summary(), indent=2, ensure_ascii=False))
 
     collate_fn = make_collate_fn(ct_crop_h=33)
-    fold_best_results = []
+    fold_results = []
 
     for fold_id, train_idx, val_idx, fold_dir, ckpt_dir in iter_folds(full_ds, args.n_folds, args.seed,
                                                                         args.log_dir, args.folds):
@@ -440,7 +439,7 @@ def run(args):
                                   importance_export_path=importance_path,
                                   sample_ids=sample_keys(full_ds))
             print(f"[Fold {fold_id}] Test Acc = {te['acc']:.4f}")
-            fold_best_results.append(best_stats(te))
+            fold_results.append(final_stats(te))
             continue
 
         freeze_module(model.TitanAgg)
@@ -456,8 +455,6 @@ def run(args):
             ("diff", model.diff, 0.0),
         ], args.weight_decay))
         scheduler = build_warmup_cosine(optimizer, args.epochs, args.warmup_epochs)
-        best = BestTracker()
-        topk_ckpts = []
 
         for epoch in range(1, args.epochs + 1):
             print(f"\n========== Epoch {epoch}/{args.epochs} ==========")
@@ -472,7 +469,6 @@ def run(args):
                                          ablation_classifier=ablation_head)
             scheduler.step()
             print_epoch(epoch, train_stats, val_stats)
-            best.update(val_stats)
 
             ckpt_payload = {"epoch": epoch, "val_acc": float(val_stats["acc"]), "model": model.state_dict(),
                             "stage1_ckpt": stage1_ckpt, "stage2_ckpt": stage2_ckpt,
@@ -484,12 +480,12 @@ def run(args):
                             "gate_init": args.gate_init,
                             "residual_gate_enabled": model.generated_residual_gate.enabled,
                             **fusion_arch(vars(fold_args))}
-            _maybe_save_topk(ckpt_dir, args.topk, topk_ckpts, epoch, float(val_stats["acc"]), ckpt_payload)
 
-        print(f"[Fold {fold_id}] Best Val Acc = {best.acc:.4f}")
-        fold_best_results.append(best.stats)
+        save_last_ckpt(ckpt_dir, ckpt_payload)
+        print(f"[Fold {fold_id}] Final Acc = {val_stats['acc']:.4f}")
+        fold_results.append(final_stats(val_stats))
 
-    save_kfold_summary(args.log_dir, fold_best_results,
+    save_kfold_summary(args.log_dir, fold_results,
                        stage1_ckpt_template=args.stage1_ckpt, stage2_ckpt_template=args.stage2_ckpt,
                        stage1_mask_file=args.stage1_mask_file, lr=args.lr, n_val_samples=args.n_val_samples,
                        loss_type=args.loss_type, focal_gamma=args.focal_gamma,

@@ -17,11 +17,11 @@ from tqdm import tqdm
 
 from config.paths import EXCEL_CT, CT_NPY_DIR
 from utils.pipeline import (
-    CLASS_NAMES, N_CLASSES, BestTracker, build_warmup_cosine, iter_folds,
-    make_loaders, print_epoch, save_kfold_summary,
+    CLASS_NAMES, N_CLASSES, build_warmup_cosine, iter_folds,
+    final_stats, make_loaders, print_epoch, save_kfold_summary,
 )
 from utils.utils import (
-    FocalCrossEntropyLoss, _maybe_save_topk, compute_epoch_metrics_macro, save_epoch_metrics, set_seed,
+    FocalCrossEntropyLoss, compute_epoch_metrics_macro, save_last_ckpt, save_epoch_metrics, set_seed,
     update_epoch_buffers,
 )
 
@@ -101,7 +101,6 @@ def add_args(p):
     p.add_argument("--npy_dir", default=CT_NPY_DIR, help="CT 体数据 .npy 目录")
     p.add_argument("--epochs", type=int, default=60)
     p.add_argument("--n_splits", type=int, default=5)
-    p.add_argument("--topk", type=int, default=5)
     p.add_argument("--folds", type=int, nargs="*", default=None, help="只跑指定折（1-based），默认全部")
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--num_workers", type=int, default=8)
@@ -112,7 +111,7 @@ def run(args):
     device = "cuda" if torch.cuda.is_available() else "cpu"
 
     cfg, ds, collate_fn, make_model = build_ct(args)
-    fold_best = []
+    fold_results = []
 
     for fold_id, train_idx, val_idx, fold_log, ckpt_dir in iter_folds(
             ds, args.n_splits, args.seed, args.log_dir, args.folds,
@@ -127,19 +126,16 @@ def run(args):
 
         print(f"[Init] device={device} | train={len(train_idx)} | val={len(val_idx)} | cfg={asdict(cfg)}")
 
-        best = BestTracker()
-        topk_ckpts = []
         for epoch in range(1, cfg.epochs + 1):
             tr = run_epoch(model, train_loader, criterion, device, optimizer, scaler, fold_log, epoch, "train")
             va = run_epoch(model, val_loader, criterion, device, log_dir=fold_log, epoch=epoch, split="val")
             scheduler.step()
             print_epoch(epoch, tr, va)
-            best.update(va)
 
             payload = {"epoch": epoch, "val_acc": float(va["acc"]), "model": model.state_dict(), "cfg": asdict(cfg)}
-            _maybe_save_topk(ckpt_dir, args.topk, topk_ckpts, epoch, float(va["acc"]), payload)
 
-        print(f"[Fold {fold_id}] Best Val Acc = {best.acc:.4f}")
-        fold_best.append(best.stats)
+        save_last_ckpt(ckpt_dir, payload)
+        print(f"[Fold {fold_id}] Final Acc = {va['acc']:.4f}")
+        fold_results.append(final_stats(va))
 
-    save_kfold_summary(args.log_dir, fold_best)
+    save_kfold_summary(args.log_dir, fold_results)
