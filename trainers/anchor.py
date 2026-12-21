@@ -74,7 +74,7 @@ def run(args):
                                   expected_keys=sample_keys(full_ds))
     col = make_collate_fn(ct_crop_h=33)
 
-    for fold_id, train_idx, val_idx, fold_dir, _ in iter_folds(full_ds, args.n_folds, args.seed, args.log_dir,
+    for fold_id, train_idx, val_idx, test_idx, fold_dir, _ in iter_folds(full_ds, args.n_folds, args.seed, args.log_dir,
                                                                args.folds):
         test_idx = val_idx
         stage1_ckpt = resolve_fold_ckpt(args.stage1_ckpt, fold_id)

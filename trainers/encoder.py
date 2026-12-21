@@ -110,7 +110,7 @@ def run(args):
 
     cfg, ds, collate_fn, make_model = build_ct(args)
 
-    for fold_id, train_idx, val_idx, fold_log, ckpt_dir in iter_folds(
+    for fold_id, train_idx, val_idx, test_idx, fold_log, ckpt_dir in iter_folds(
             ds, args.n_splits, args.seed, args.log_dir, args.folds,
             min_per_class_each_fold=1, shuffle=True, verbose=True):
         train_loader, val_loader = make_loaders(ds, train_idx, val_idx, collate_fn, args.num_workers, indexed=False)

@@ -301,7 +301,7 @@ def add_args(p):
     p.add_argument("--weight_decay", type=float, default=1e-5)
     p.add_argument("--val_sample_steps", type=int, default=None,
                    help="DDIM 采样步数；默认取 Stage-2 训练时的 train_ddim_steps")
-    p.add_argument("--modality_dropout", type=float, default=0.3,
+    p.add_argument("--modality_dropout", type=float, default=0.2,
                    help="训练时每个样本以该概率随机去掉部分模态")
     p.add_argument("--gate_init", type=float, default=0.9,
                    help="生成残差门控的初始强度，范围 (0, 1)")
@@ -343,7 +343,7 @@ def run(args):
 
     collate_fn = make_collate_fn(ct_crop_h=33)
 
-    for fold_id, train_idx, val_idx, fold_dir, ckpt_dir in iter_folds(full_ds, args.n_folds, args.seed,
+    for fold_id, train_idx, val_idx, test_idx, fold_dir, ckpt_dir in iter_folds(full_ds, args.n_folds, args.seed,
                                                                         args.log_dir, args.folds):
         train_loader, val_loader = make_loaders(full_ds, train_idx, val_idx, collate_fn, args.num_workers,
                                                 batch_size=args.batch_size)
@@ -464,6 +464,15 @@ def run(args):
                             **fusion_arch(vars(fold_args))}
 
         save_last_ckpt(ckpt_dir, ckpt_payload)
+        print(f"[Fold {fold_id}] Training done. Running final evaluation on held-out test fold...")
+        test_loader, _ = make_loaders(full_ds, test_idx, test_idx, collate_fn, args.num_workers)
+        test_stats = run_epoch_stage3(model, test_loader, mask_manager, device, args.epochs, fold_dir,
+                                      sample_steps=steps, n_val_samples=args.n_val_samples,
+                                      split="test", ablation_mode=args.ablation_mode,
+                                      ablation_classifier=ablation_head,
+                                      sample_ids=sample_keys(full_ds))
+        save_epoch_metrics(fold_dir, "test", args.epochs, test_stats)
+        print(f"[Fold {fold_id}] Test Acc = {test_stats['acc']:.4f}")
 
     save_run_config(args.log_dir, args,
                     stage1_ckpt_template=args.stage1_ckpt, stage2_ckpt_template=args.stage2_ckpt,

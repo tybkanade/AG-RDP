@@ -109,8 +109,10 @@ class PostOpGenAndCls(nn.Module):
         self.anchor = AnchorPredictor(self.cfg.m, mode, dropout, hidden).to(next(self.parameters()).device)
 
     def _cond(self, stage_a_out):
-        """扩散模型条件 [B,1,m]。"""
-        return stage_a_out["condition_vector"]
+        """扩散模型条件 [B,1,2m]：z_ct 与 z_fs 直接拼接（1536维），不经过 CMAA 融合。"""
+        z_ct = stage_a_out["CT_feature_flat"]   # [B,m]
+        z_fs = stage_a_out["WSI_feature_flat"]  # [B,m]
+        return torch.cat([z_ct, z_fs], dim=-1).unsqueeze(1)  # [B,1,2m]
 
     def _anchor_base(self, stage_a_out):
         """残差基底 z_anchor [B,m]（float32，不求梯度）；未开启残差生成时为 None。"""
