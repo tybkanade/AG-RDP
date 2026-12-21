@@ -128,7 +128,7 @@ def add_args(p):
     p.add_argument("--lr_pretrained", type=float, default=0.0,
                    help="stage0 预训练的 CT编码器的 lr；0 = 冻结")
     p.add_argument("--weight_decay", type=float, default=1e-5)
-    p.add_argument("--modality_dropout", type=float, default=0.3,
+    p.add_argument("--modality_dropout", type=float, default=0.2,
                    help="训练时每个样本以该概率随机去掉 1 个模态（正则，验证 / 测试仍全模态）")
     p.add_argument("--label_smoothing", type=float, default=0.05)
     p.add_argument("--cmaa_layers", type=int, default=2, help="双模态 CMAA 层数")
@@ -162,7 +162,7 @@ def run(args):
 
     collate_fn = make_collate_fn(ct_crop_h=args.ct_crop_h)
 
-    for fold_id, train_idx, val_idx, fold_dir, ckpt_dir in iter_folds(full_ds, args.n_folds, args.seed,
+    for fold_id, train_idx, val_idx, test_idx, fold_dir, ckpt_dir in iter_folds(full_ds, args.n_folds, args.seed,
                                                                         args.log_dir, args.folds):
         train_loader, val_loader = make_loaders(full_ds, train_idx, val_idx, collate_fn, args.num_workers,
                                                 batch_size=args.batch_size)
@@ -201,6 +201,9 @@ def run(args):
                             "stage_a_cmaa_dropout": args.cmaa_dropout, "stage_a_fusion_type": args.fusion_type}
 
         save_last_ckpt(ckpt_dir, ckpt_payload)
-
-    save_run_config(args.log_dir, args,
+        print(f"[Fold {fold_id}] Training done. Running final evaluation on held-out test fold...")
+        _, test_loader = make_loaders(full_ds, train_idx, test_idx, collate_fn, args.num_workers)
+        test_stats = validate_one_epoch(model, test_loader, mask_manager, device, fold_dir, args.epochs)
+        save_epoch_metrics(fold_dir, "test", args.epochs, test_stats)
+        print(f"[Fold {fold_id}] Test Acc = {test_stats['acc']:.4f}")(args.log_dir, args,
                     fixed_missing={**fixed_missing_meta, "mask_file": mask_file})

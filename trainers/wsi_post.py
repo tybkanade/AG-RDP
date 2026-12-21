@@ -114,6 +114,6 @@ def run(args):
 
     dataset = PostOpWSIPrefixDataset()
 
-    for fold_id, train_idx, val_idx, fold_dir, _ in iter_folds(dataset, args.kfold, args.seed, args.log_dir, args.folds):
+    for fold_id, train_idx, val_idx, test_idx, fold_dir, _ in iter_folds(dataset, args.kfold, args.seed, args.log_dir, args.folds):
         train_one_split(args, Subset(dataset, train_idx), Subset(dataset, val_idx), fold_dir, device)
     save_run_config(args.log_dir, args)

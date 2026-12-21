@@ -423,6 +423,27 @@ def _canonical_chunks(n_chunks: int, seed: int, excel: str) -> Dict[str, int]:
     return out
 
 
+def split_311(dataset, fold_id: int, n_folds: int = 5, seed: int = 42) -> Tuple[list, list, list]:
+    """第 fold_id 折（1-based）：test=块 fold_id-1，val=块 fold_id%n_folds，其余为 train。返回 (train, val, test)。"""
+    chunks = _canonical_chunks(n_folds, seed, getattr(dataset, "canonical_excel", EXCEL))
+    keys = sample_keys(dataset)
+    missing = [k for k in keys if k not in chunks]
+    if missing:
+        raise KeyError(f"{len(missing)} 个样本不在 EXCEL 中，无法划分：{missing[:5]}")
+    test_chunk  = fold_id - 1
+    val_chunk   = fold_id % n_folds
+    train, val, test = [], [], []
+    for i, k in enumerate(keys):
+        c = chunks[k]
+        if c == test_chunk:
+            test.append(i)
+        elif c == val_chunk:
+            val.append(i)
+        else:
+            train.append(i)
+    return train, val, test
+
+
 def split_41(dataset, fold_id: int, n_folds: int = 5, seed: int = 42) -> Tuple[list, list]:
     """第 fold_id 折（1-based）：test = 块 fold_id-1，其余 n_folds-1 块为 train。返回数据集下标 (train, test)。"""
     chunks = _canonical_chunks(n_folds, seed, getattr(dataset, "canonical_excel", EXCEL))
@@ -437,23 +458,24 @@ def split_41(dataset, fold_id: int, n_folds: int = 5, seed: int = 42) -> Tuple[l
 
 
 def iter_folds(dataset, n_folds: int, seed: int, log_dir: str, only: Optional[Sequence[int]] = None,
-               **_) -> Iterator[Tuple[int, list, list, str, str]]:
-    """4:1 k 折迭代：yield (fold_id, train_idx, test_idx, fold_dir, ckpt_dir)，并创建 fold_dir/checkpoints。"""
+               **_) -> Iterator[Tuple[int, list, list, list, str, str]]:
+    """3:1:1 k 折迭代：yield (fold_id, train_idx, val_idx, test_idx, fold_dir, ckpt_dir)。"""
     os.makedirs(log_dir, exist_ok=True)
     for fold_id in range(1, n_folds + 1):
         if only and fold_id not in only:
             continue
-        train_idx, test_idx = split_41(dataset, fold_id, n_folds, seed)
+        train_idx, val_idx, test_idx = split_311(dataset, fold_id, n_folds, seed)
         print(f"\n===================== FOLD {fold_id} / {n_folds} =====================")
         fold_dir = os.path.join(log_dir, f"fold_{fold_id}")
         ckpt_dir = os.path.join(fold_dir, "checkpoints")
         os.makedirs(ckpt_dir, exist_ok=True)
-        print(f"[Split 41] train={len(train_idx)} test={len(test_idx)}")
+        print(f"[Split 311] train={len(train_idx)} val={len(val_idx)} test={len(test_idx)}")
         with open(os.path.join(fold_dir, "split.json"), "w", encoding="utf-8") as f:
             keys = sample_keys(dataset)
-            json.dump({name: [keys[i] for i in idx] for name, idx in (("train", train_idx), ("test", test_idx))},
+            json.dump({name: [keys[i] for i in idx] for name, idx in
+                       (("train", train_idx), ("val", val_idx), ("test", test_idx))},
                       f, ensure_ascii=False)
-        yield fold_id, train_idx, test_idx, fold_dir, ckpt_dir
+        yield fold_id, train_idx, val_idx, test_idx, fold_dir, ckpt_dir
 
 
 def make_loaders(dataset, train_idx, val_idx, collate_fn, num_workers: int, indexed: bool = True,

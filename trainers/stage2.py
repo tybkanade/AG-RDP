@@ -99,27 +99,31 @@ def train_one_epoch_stage2(model, loader, optimizer_diff, optimizer_cls, mask_ma
         torch.nn.utils.clip_grad_norm_(gen_params, 5.0)
         optimizer_diff.step()
 
-        # 2) 生成特征分类头更新
+        # 2) 生成特征分类头更新（PFGM 消融：L_cls 回传到 CPD，联合优化生成器与分类头）
         loss_cls_val = 0.0
         if train_cls:
             optimizer_cls.zero_grad(set_to_none=True)
+            optimizer_diff.zero_grad(set_to_none=True)
             with ac_ctx:
-                logits_cls = model.gen_classifier(x0_gen.detach())
+                logits_cls = model.gen_classifier(x0_gen)
                 loss_cls = criterion(logits_cls, y_idx) * lambda_cls
 
             if not ensure_finite("logits_cls", logits_cls) or not ensure_finite("loss_cls", loss_cls):
                 optimizer_cls.zero_grad(set_to_none=True)
+                optimizer_diff.zero_grad(set_to_none=True)
                 continue
 
             loss_cls.backward()
-            torch.nn.utils.clip_grad_norm_(model.gen_classifier.parameters(), 5.0)
+            torch.nn.utils.clip_grad_norm_(
+                list(model.gen_classifier.parameters()) + list(trainable_params(optimizer_diff)), 5.0)
             optimizer_cls.step()
+            optimizer_diff.step()
 
             loss_cls_val = float(loss_cls.item())
             logits_for_metrics = logits_cls
         else:
             with torch.no_grad():
-                logits_for_metrics = model.gen_classifier(x0_gen.detach())
+                logits_for_metrics = model.gen_classifier(x0_gen)
 
         total_loss += float(loss_gen.item()) + loss_cls_val
         total_diff += float(out["diff_loss"].item())
@@ -249,7 +253,7 @@ def run(args):
                                   expected_keys=sample_keys(full_ds))
     collate_fn = make_collate_fn(ct_crop_h=33)
 
-    for fold_id, train_idx, val_idx, fold_dir, ckpt_dir in iter_folds(full_ds, args.n_folds, args.seed,
+    for fold_id, train_idx, val_idx, test_idx, fold_dir, ckpt_dir in iter_folds(full_ds, args.n_folds, args.seed,
                                                                         args.log_dir, args.folds):
         train_loader, val_loader = make_loaders(full_ds, train_idx, val_idx, collate_fn, args.num_workers,
                                                 batch_size=args.batch_size)
@@ -304,6 +308,16 @@ def run(args):
                             **args.stage_a_arch}
 
         save_last_ckpt(ckpt_dir, ckpt_payload)
+        print(f"[Fold {fold_id}] Training done. Running final evaluation on held-out test fold...")
+        test_loader, _ = make_loaders(full_ds, test_idx, test_idx, collate_fn, args.num_workers,
+                                       batch_size=args.batch_size)
+        test_stats = validate_one_epoch_stage2(model, test_loader, mask_manager, device,
+                                               args.epochs, fold_dir,
+                                               sample_steps=args.val_sample_steps,
+                                               feature_export_dir=None,
+                                               fold_id=fold_id, sample_ids=sample_keys(full_ds))
+        save_epoch_metrics(fold_dir, "test", args.epochs, test_stats)
+        print(f"[Fold {fold_id}] Test Acc = {test_stats['acc']:.4f}")
 
     save_run_config(args.log_dir, args,
                     stage1_mask_file=args.stage1_mask_file, stage1_ckpt_template=args.stage1_ckpt)
