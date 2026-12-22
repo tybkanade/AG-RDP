@@ -403,13 +403,12 @@ def run(args):
             if missing or unexpected:
                 raise RuntimeError(f"[Stage-3] checkpoint mismatch: missing={missing[:3]}, "
                                    f"unexpected={unexpected[:3]}")
-            if legacy_gate or not evaluation_ckpt.get("residual_gate_enabled", True):
-                print("[Stage-3] legacy checkpoint detected; residual gate disabled")
+
             print(f"[Stage-3] eval only: {evaluation_path}")
             set_seed(args.seed)
             importance_path = (os.path.join(args.importance_export_dir, f"fold_{fold_id}.pt")
                                if args.importance_export_dir else None)
-            te = run_epoch_stage3(model, val_loader, mask_manager, device, 0, fold_dir, sample_steps=steps,
+            te = run_epoch_stage3(model, test_loader, mask_manager, device, 0, fold_dir, sample_steps=steps,
                                   n_val_samples=args.n_val_samples, split="eval",
                                   importance_export_path=importance_path,
                                   sample_ids=sample_keys(full_ds))
@@ -469,5 +468,5 @@ def run(args):
                     stage1_mask_file=args.stage1_mask_file, lr=args.lr, n_val_samples=args.n_val_samples,
                     loss_type=args.loss_type, focal_gamma=args.focal_gamma,
                     focal_mix_weight=args.focal_mix_weight, class_weight_power=args.class_weight_power,
-                    gate_init=args.gate_init, residual_gate_enabled=not args.disable_residual_gate,
+                    residual_gate_enabled=False,
                     ablation_mode=args.ablation_mode)
