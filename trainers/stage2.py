@@ -84,41 +84,34 @@ def train_one_epoch_stage2(model, loader, optimizer_diff, optimizer_cls, mask_ma
         y_1h = batch["y"].to(device, non_blocking=True)
         y_idx = y_1h.argmax(dim=-1)
 
-        # 1) diffusion 更新
+        # 1) 生成损失 + 分类损失合并一次 backward（避免二次反向传播计算图释放问题）
         optimizer_diff.zero_grad(set_to_none=True)
+        loss_cls_val = 0.0
         with ac_ctx:
-            out = model(stage=2, WSI_post=features, CT=CT_in, WSI_intra_feat=intra_in, label=y_idx, epoch=epoch, modality_mask=modality_mask)
+            out = model(stage=2, WSI_post=features, CT=CT_in, WSI_intra_feat=intra_in,
+                        label=y_idx, epoch=epoch, modality_mask=modality_mask)
             loss_gen = out["total_loss"]
             x0_gen = out["x0_gen"]
-
-        if not ensure_finite("loss_gen", loss_gen):
-            optimizer_diff.zero_grad(set_to_none=True)
-            continue
-
-        loss_gen.backward()
-        torch.nn.utils.clip_grad_norm_(gen_params, 5.0)
-        optimizer_diff.step()
-
-        # 2) 生成特征分类头更新（PFGM 消融：L_cls 回传到 CPD，联合优化生成器与分类头）
-        loss_cls_val = 0.0
-        if train_cls:
-            optimizer_cls.zero_grad(set_to_none=True)
-            optimizer_diff.zero_grad(set_to_none=True)
-            with ac_ctx:
+            if train_cls:
+                optimizer_cls.zero_grad(set_to_none=True)
                 logits_cls = model.gen_classifier(x0_gen)
                 loss_cls = criterion(logits_cls, y_idx) * lambda_cls
+                total_step_loss = loss_gen + loss_cls
+            else:
+                total_step_loss = loss_gen
 
-            if not ensure_finite("logits_cls", logits_cls) or not ensure_finite("loss_cls", loss_cls):
+        if not ensure_finite("total_step_loss", total_step_loss):
+            optimizer_diff.zero_grad(set_to_none=True)
+            if train_cls:
                 optimizer_cls.zero_grad(set_to_none=True)
-                optimizer_diff.zero_grad(set_to_none=True)
-                continue
+            continue
 
-            loss_cls.backward()
-            torch.nn.utils.clip_grad_norm_(
-                list(model.gen_classifier.parameters()) + list(trainable_params(optimizer_diff)), 5.0)
+        total_step_loss.backward()
+        torch.nn.utils.clip_grad_norm_(gen_params, 5.0)
+        optimizer_diff.step()
+        if train_cls:
+            torch.nn.utils.clip_grad_norm_(model.gen_classifier.parameters(), 5.0)
             optimizer_cls.step()
-            optimizer_diff.step()
-
             loss_cls_val = float(loss_cls.item())
             logits_for_metrics = logits_cls
         else:

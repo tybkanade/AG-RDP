@@ -121,7 +121,7 @@ class DenoiserPriorConfig:
 
     # 基础维度
     m: int = output_dim                 # x_t / x0 的维度（= 目标 embedding 768）
-    cond_dim: int = 2 * output_dim      # 条件向量维度：z_ct 和 z_fs 直接拼接（2×768=1536）
+    cond_dim: int = output_dim          # 条件向量维度：单个 token 的特征维度（768）；条件为 [B,2,768] 双 token 序列
     hidden: int = 1024                  # 主体 hidden（推荐大于 m，例如 1024）
 
     # 时间嵌入
