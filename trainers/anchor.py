@@ -76,7 +76,6 @@ def run(args):
 
     for fold_id, train_idx, val_idx, test_idx, fold_dir, _ in iter_folds(full_ds, args.n_folds, args.seed, args.log_dir,
                                                                args.folds):
-        test_idx = val_idx
         stage1_ckpt = resolve_fold_ckpt(args.stage1_ckpt, fold_id)
         cache_path = os.path.join(fold_dir, "anchor_cache.pt")
         if os.path.isfile(cache_path):

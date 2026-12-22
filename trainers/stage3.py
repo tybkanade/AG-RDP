@@ -206,10 +206,7 @@ def run_epoch_stage3(model, loader, mask_manager, device, epoch, log_dir, sample
             CT_feat, WSI_feat, anchor_feat, x0_gens, fusion_mask = build_stage3_features(
                 model, CT_in, intra_in, modality_mask, sample_steps, n_samples=n,
                 ablation_mode=ablation_mode)
-            x0_gens = [
-                model.generated_residual_gate(CT_feat, WSI_feat, anchor_feat, x0_gen)
-                for x0_gen in x0_gens
-            ]
+                        # Residual gate removed
             if train and modality_dropout > 0:
                 fusion_mask = random_modality_drop(fusion_mask, modality_dropout)
             batch_importance = None
@@ -386,10 +383,7 @@ def run(args):
         model = build_model(fold_args, fold_id, device)
         if not 0.0 < args.gate_init < 1.0:
             raise ValueError("--gate_init must be between 0 and 1")
-        model.generated_residual_gate = GeneratedResidualGate(
-            model.cfg.m, initial_strength=args.gate_init
-        ).to(device)
-        model.generated_residual_gate.enabled = not args.disable_residual_gate
+        model.generated_residual_gate = None  # gate removed
         load_stage_a_from_stage1_ckpt(model, stage1_ckpt or stage2_ckpt, device=device)
         load_diff_from_stage2_ckpt(model, stage2_ckpt, device=device)   # 含扩散 mean/std buffer 与 Anchor
         load_titanagg_from_ckpt(model, resolve_fold_ckpt(args.agg_ckpt, fold_id), device=device)
@@ -406,13 +400,10 @@ def run(args):
             sd = {k: v for k, v in sd.items() if not k.startswith(("diff.model_single.", "diff.model_multi."))}
             missing, unexpected = model.load_state_dict(sd, strict=False)
             unexpected = [key for key in unexpected if not key.startswith("generated_residual_gate.")]
-            legacy_gate = any(key.startswith("generated_residual_gate.") for key in missing)
-            missing = [key for key in missing if not key.startswith("generated_residual_gate.")]
             if missing or unexpected:
                 raise RuntimeError(f"[Stage-3] checkpoint mismatch: missing={missing[:3]}, "
                                    f"unexpected={unexpected[:3]}")
             if legacy_gate or not evaluation_ckpt.get("residual_gate_enabled", True):
-                model.generated_residual_gate.enabled = False
                 print("[Stage-3] legacy checkpoint detected; residual gate disabled")
             print(f"[Stage-3] eval only: {evaluation_path}")
             set_seed(args.seed)
@@ -429,8 +420,7 @@ def run(args):
         ablation_head = getattr(model, "ablation_classifier", None)
         optimizer = optim.AdamW(build_param_groups([
             ("cmaa", model.cmaa, args.lr),
-            ("generated_residual_gate", model.generated_residual_gate,
-             0.0 if args.disable_residual_gate else args.lr),
+
             ("ablation_classifier", ablation_head, args.lr) if ablation_head is not None else
             ("ablation_classifier", nn.Identity(), 0.0),
             ("stage_a", model.stage_a, 0.0),
@@ -460,7 +450,7 @@ def run(args):
                             "focal_mix_weight": args.focal_mix_weight,
                             "class_weight_power": args.class_weight_power,
                             "gate_init": args.gate_init,
-                            "residual_gate_enabled": model.generated_residual_gate.enabled,
+                            "residual_gate_enabled": False,
                             **fusion_arch(vars(fold_args))}
 
         save_last_ckpt(ckpt_dir, ckpt_payload)
