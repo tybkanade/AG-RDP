@@ -59,11 +59,11 @@ class GaussianDiffusion1D(nn.Module):
         self.register_buffer('posterior_variance', posterior_variance)
 
     def _cond(self, cond):
-        """cond: [B,m] 或 [B,1,m] -> [B,m]"""
-        if cond.dim() == 3 and cond.size(1) == 1:
-            return cond.squeeze(1)
+        """cond: [B,m] / [B,1,m] / [B,L,m]（L=2 为 CT、FS 双条件 token）-> 原样规范化后返回。"""
         if cond.dim() == 2:
-            return cond
+            return cond.unsqueeze(1)   # [B,1,m]
+        if cond.dim() == 3:
+            return cond                 # [B,L,m]，L=1 或 2
         raise ValueError(f"Unsupported cond shape: {cond.shape}")
 
     def _gather_coeff(self, buf, t, B):
