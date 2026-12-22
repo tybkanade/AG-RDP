@@ -288,7 +288,7 @@ def run(args):
                                                  train_stage_a=train_stage_a)
             val_stats = validate_one_epoch_stage2(model, val_loader, mask_manager, device, epoch, fold_dir,
                                                   sample_steps=args.val_sample_steps,
-                                                  feature_export_dir=args.feature_export_dir,
+                                                  feature_export_dir=None,
                                                   fold_id=fold_id, sample_ids=sample_keys(full_ds))
             print_epoch(epoch, train_stats, val_stats)
 
@@ -307,7 +307,7 @@ def run(args):
         test_stats = validate_one_epoch_stage2(model, test_loader, mask_manager, device,
                                                args.epochs, fold_dir,
                                                sample_steps=args.val_sample_steps,
-                                               feature_export_dir=None,
+                                               feature_export_dir=args.feature_export_dir,
                                                fold_id=fold_id, sample_ids=sample_keys(full_ds))
         save_epoch_metrics(fold_dir, "test", args.epochs, test_stats)
         print(f"[Fold {fold_id}] Test Acc = {test_stats['acc']:.4f}")
