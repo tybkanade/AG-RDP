@@ -203,8 +203,8 @@ def run(args):
         save_last_ckpt(ckpt_dir, ckpt_payload)
         print(f"[Fold {fold_id}] Training done. Running final evaluation on held-out test fold...")
         _, test_loader = make_loaders(full_ds, train_idx, test_idx, collate_fn, args.num_workers)
-        test_stats = validate_one_epoch(model, test_loader, mask_manager, device, fold_dir, args.epochs)
-        save_epoch_metrics(fold_dir, "test", args.epochs, test_stats)
+        test_stats = validate_one_epoch(model, test_loader, mask_manager, device, fold_dir, args.epochs,
+                                        split="test")
         print(f"[Fold {fold_id}] Test Acc = {test_stats['acc']:.4f}")
 
     save_run_config(args.log_dir, args,

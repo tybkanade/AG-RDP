@@ -460,7 +460,6 @@ def run(args):
                                       split="test", ablation_mode=args.ablation_mode,
                                       ablation_classifier=ablation_head,
                                       sample_ids=sample_keys(full_ds))
-        save_epoch_metrics(fold_dir, "test", args.epochs, test_stats)
         print(f"[Fold {fold_id}] Test Acc = {test_stats['acc']:.4f}")
 
     save_run_config(args.log_dir, args,

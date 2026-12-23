@@ -308,8 +308,8 @@ def run(args):
                                                args.epochs, fold_dir,
                                                sample_steps=args.val_sample_steps,
                                                feature_export_dir=args.feature_export_dir,
-                                               fold_id=fold_id, sample_ids=sample_keys(full_ds))
-        save_epoch_metrics(fold_dir, "test", args.epochs, test_stats)
+                                               fold_id=fold_id, sample_ids=sample_keys(full_ds),
+                                               split="test")
         print(f"[Fold {fold_id}] Test Acc = {test_stats['acc']:.4f}")
 
     save_run_config(args.log_dir, args,
