@@ -205,5 +205,7 @@ def run(args):
         _, test_loader = make_loaders(full_ds, train_idx, test_idx, collate_fn, args.num_workers)
         test_stats = validate_one_epoch(model, test_loader, mask_manager, device, fold_dir, args.epochs)
         save_epoch_metrics(fold_dir, "test", args.epochs, test_stats)
-        print(f"[Fold {fold_id}] Test Acc = {test_stats['acc']:.4f}")(args.log_dir, args,
+        print(f"[Fold {fold_id}] Test Acc = {test_stats['acc']:.4f}")
+
+    save_run_config(args.log_dir, args,
                     fixed_missing={**fixed_missing_meta, "mask_file": mask_file})
