@@ -314,7 +314,7 @@ def add_args(p):
                    help="按训练折类别频率加权：0 不加权，0.5 逆平方根，1 逆频率")
     p.add_argument("--label_smoothing", type=float, default=0.0)
     add_fusion_args(p)
-    p.add_argument("--n_val_samples", type=int, default=5,
+    p.add_argument("--n_val_samples", type=int, default=1,
                    help="验证 / 测试时 x0_gen 独立采样次数，对融合后的 softmax 概率取平均（1 = 单次采样）")
     p.add_argument("--n_folds", type=int, default=5)
     p.add_argument("--folds", type=int, nargs="*", default=None, help="只跑指定折（1-based），默认全部")
