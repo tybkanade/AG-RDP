@@ -344,6 +344,7 @@ def run(args):
                                                                         args.log_dir, args.folds):
         train_loader, val_loader = make_loaders(full_ds, train_idx, val_idx, collate_fn, args.num_workers,
                                                 batch_size=args.batch_size)
+        test_loader, _ = make_loaders(full_ds, test_idx, test_idx, collate_fn, args.num_workers)
         class_weights = None
         if args.class_weight_power > 0:
             class_counts = full_ds.y[train_idx].sum(dim=0).float().to(device)
@@ -454,7 +455,6 @@ def run(args):
 
         save_last_ckpt(ckpt_dir, ckpt_payload)
         print(f"[Fold {fold_id}] Training done. Running final evaluation on held-out test fold...")
-        test_loader, _ = make_loaders(full_ds, test_idx, test_idx, collate_fn, args.num_workers)
         test_stats = run_epoch_stage3(model, test_loader, mask_manager, device, args.epochs, fold_dir,
                                       sample_steps=steps, n_val_samples=args.n_val_samples,
                                       split="test", ablation_mode=args.ablation_mode,
