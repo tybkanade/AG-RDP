@@ -36,7 +36,9 @@ figures/**/pptx_runtime/
 log/
 
 # 本地分析、画图与论文（不上传）
-analysis/
+# analysis/ — plotting scripts now tracked; only exclude vendor subdirectory and outputs
+analysis/qa_vendor/
+analysis/output_80_60/
 figures/
 overleaf/
 problems/
