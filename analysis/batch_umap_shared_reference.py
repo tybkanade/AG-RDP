@@ -1,4 +1,8 @@
 from __future__ import annotations
+# NOTE: This script uses a shared-reference UMAP approach (transform intermediate epochs
+# onto a coordinate system fitted from the first and last epochs). This is a supplementary
+# visualization and differs from the per-epoch independent fitting used in Fig. 4 of the paper
+# (see batch_umap_stage2.py for the Fig. 4 reproduction script).
 
 import argparse
 from pathlib import Path

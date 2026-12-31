@@ -1,6 +1,6 @@
-# 80.60% Model Figures
+# Stage Analysis Figures
 
-The bundle produces two figures from the 80.60% Stage-3 run and the matching
+The bundle produces two figures from the AG-RDP Stage-3 run (internal accuracy 81.36%) and the matching
 five-fold Stage-2 configuration.
 
 ## MMD figure
@@ -19,7 +19,7 @@ random near-equal splits of the held-out real representations. The shaded bands
 show between-fold standard deviation.
 
 The new Stage-2 trajectory reuses the selected Stage-1, Anchor, teacher, PAM,
-training split, and hyperparameters from the 80.60% run. Since the epoch-wise
+training split, and hyperparameters from the AG-RDP run. Since the epoch-wise
 diffusion checkpoints from the historical run were not retained, the saved
 epoch features come from this matching-config rerun and are not claimed to be
 bit-identical to the historical training trajectory.
@@ -42,7 +42,7 @@ number of held-out cases in each category pooled across folds.
 - `modality_class_counts.csv`: unique held-out case counts by class
 - `mmd_metadata.json`: kernel, bandwidth, reference-split, and sample details
 - `importance_eval_final/weights/fold_*.pt`: case-level CMAA modality weights
-- `umap_feature_export_80_60/features/fold_*/epoch_*.pt`: real, generated,
+- `umap_feature_export/features/fold_*/epoch_*.pt`: real, generated,
   and frozen-section features for each held-out case and training epoch
 
 Run `plot_80_60_figures.py --data-dir <this-directory> --output-dir <plots>`

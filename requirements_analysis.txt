@@ -1,0 +1,10 @@
+# Requirements for analysis and plotting scripts only
+# These are NOT needed for model training/inference (see requirements.txt)
+# Install in a separate environment or alongside the main requirements:
+#   pip install umap-learn scikit-learn>=1.6 matplotlib pandas numpy
+
+umap-learn>=0.5.11
+scikit-learn>=1.6.0
+matplotlib>=3.8.0
+pandas>=2.1.4
+numpy>=1.26.4

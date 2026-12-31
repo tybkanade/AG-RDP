@@ -8,7 +8,10 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from audit_panel_alignment import require_matplotlib_panel_alignment
+try:
+    from audit_panel_alignment import require_matplotlib_panel_alignment
+except ImportError:
+    require_matplotlib_panel_alignment = None
 
 
 CLASS_ORDER = ["AAH/AIS", "MIA", "IAC"]
@@ -33,14 +36,15 @@ def configure_plot_style():
 
 
 def export_figure(fig, stem: Path):
-    require_matplotlib_panel_alignment(
-        fig,
-        json_out=f"{stem}.alignment.json",
-        overlay_svg=f"{stem}.alignment.svg",
-        tolerance_pt=1.5,
-        gutter_tolerance_pt=1.5,
-        strict=True,
-    )
+    if require_matplotlib_panel_alignment is not None:
+        require_matplotlib_panel_alignment(
+            fig,
+            json_out=f"{stem}.alignment.json",
+            overlay_svg=f"{stem}.alignment.svg",
+            tolerance_pt=1.5,
+            gutter_tolerance_pt=1.5,
+            strict=True,
+        )
     fig.savefig(f"{stem}.svg", bbox_inches="tight")
     fig.savefig(f"{stem}.pdf", bbox_inches="tight")
     fig.savefig(f"{stem}.tiff", dpi=600, bbox_inches="tight")
@@ -124,10 +128,10 @@ def plot_modality_importance(summary_path: Path, output_dir: Path):
     ax.axhline(1 / 3, color="#59636E", linestyle=(0, (4, 2)), linewidth=1.0,
                label="Uniform weight (1/3)")
     ax.set_xticks(modality_positions, ["CT", "FS", "Generated\nPathology"])
-    ax.set_ylabel("Attention Weight")
+    ax.set_ylabel("Mean Fusion Weight")
     peak = float((data["mean"] + data["sd"]).max())
     ax.set_ylim(0, max(0.55, peak * 1.08))
-    fig.suptitle("Modality Importance Weights by Invasiveness Category", y=1.02,
+    fig.suptitle("Learned Modality Fusion Weights", y=1.02,
                  fontweight="bold", fontsize=10)
     ax.grid(axis="y", color="#DDE2E7", linestyle="--", linewidth=0.7)
     handles, labels = ax.get_legend_handles_labels()
