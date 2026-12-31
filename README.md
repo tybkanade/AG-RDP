@@ -11,6 +11,8 @@ pip install torch==2.6.0 torchvision==0.21.0 --index-url https://download.pytorc
 pip install -r requirements.txt
 ```
 
+> **Note:** The analysis and plotting scripts (`analysis/`) require `scikit-learn>=1.6.0` (see `requirements_analysis.txt`), which conflicts with the `scikit-learn==1.2.2` pin in `requirements.txt`. Use separate virtual environments for training and analysis.
+
 Training consumes precomputed slide embeddings (`.h5`). To generate them from raw slides, use TRIDENT v1.1.0 (https://github.com/mahmoodlab/TRIDENT) with TITAN (https://huggingface.co/MahmoodLab/TITAN) and CONCH v1.5 (https://huggingface.co/MahmoodLab/CONCH, checkpoint `conch_ViT-B-16`).
 
 ---

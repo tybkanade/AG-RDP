@@ -250,6 +250,9 @@ def run(args):
                                                                         args.log_dir, args.folds):
         train_loader, val_loader = make_loaders(full_ds, train_idx, val_idx, collate_fn, args.num_workers,
                                                 batch_size=args.batch_size)
+        # Create test_loader here (before epoch loop) so per-epoch feature export can use it
+        _, test_loader = make_loaders(full_ds, test_idx, test_idx, collate_fn, args.num_workers,
+                                      batch_size=args.batch_size)
 
         # Stage-A 来自 Stage-1（跳过其分类头，结构按 Stage-1 checkpoint 记录的融合方式构建），TitanAgg 来自 wsi_post 聚合器
         stage1_ckpt = resolve_fold_ckpt(args.stage1_ckpt, fold_id)
@@ -309,12 +312,11 @@ def run(args):
 
         save_last_ckpt(ckpt_dir, ckpt_payload)
         print(f"[Fold {fold_id}] Training done. Running final evaluation on held-out test fold...")
-        test_loader, _ = make_loaders(full_ds, test_idx, test_idx, collate_fn, args.num_workers,
-                                       batch_size=args.batch_size)
+        # Per-epoch feature export already covers epoch 40; final eval exports nothing extra
         test_stats = validate_one_epoch_stage2(model, test_loader, mask_manager, device,
                                                args.epochs, fold_dir,
                                                sample_steps=args.val_sample_steps,
-                                               feature_export_dir=args.feature_export_dir,
+                                               feature_export_dir=None,
                                                fold_id=fold_id, sample_ids=sample_keys(full_ds),
                                                split="test")
         print(f"[Fold {fold_id}] Test Acc = {test_stats['acc']:.4f}")

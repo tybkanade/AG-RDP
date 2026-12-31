@@ -50,6 +50,7 @@ Fig. 7 shows three curves: Residual generation, Full-feature generation, and Anc
 ```bash
 python train.py stage2 --log_dir log/stage2 \
     --residual intra \
+    --anchor_ckpt 'log/anchor/fold_{fold_id}/anchor.pth' \
     --feature_export_dir <path>/stage2_features
 ```
 
