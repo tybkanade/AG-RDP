@@ -288,8 +288,15 @@ def run(args):
                                                  train_stage_a=train_stage_a)
             val_stats = validate_one_epoch_stage2(model, val_loader, mask_manager, device, epoch, fold_dir,
                                                   sample_steps=args.val_sample_steps,
-                                                  feature_export_dir=args.feature_export_dir,
+                                                  feature_export_dir=None,
                                                   fold_id=fold_id, sample_ids=sample_keys(full_ds))
+            # Export test-fold features (not val) each epoch so analysis scripts see consistent patients
+            if args.feature_export_dir:
+                validate_one_epoch_stage2(model, test_loader, mask_manager, device, epoch, fold_dir,
+                                          sample_steps=args.val_sample_steps,
+                                          feature_export_dir=args.feature_export_dir,
+                                          fold_id=fold_id, sample_ids=sample_keys(full_ds),
+                                          split="test")
             print_epoch(epoch, train_stats, val_stats)
 
             ckpt_payload = {"epoch": epoch, "val_acc": float(val_stats["acc"]), "model": model.state_dict(),

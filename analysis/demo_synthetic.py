@@ -1,7 +1,7 @@
 """
 Synthetic-data demo for compute_stage_metrics.py and umap_per_epoch.py.
 
-Creates a minimal fake feature export (5 epochs, 2 folds, 20 patients each)
+Creates a minimal fake feature export (5 folds, 40 epochs, 20 patients each)
 so the analysis scripts can be exercised without any private clinical data.
 
 Usage:
@@ -9,7 +9,7 @@ Usage:
     python analysis/compute_stage_metrics.py \
         --feature-root tmp_demo/stage2_features \
         --modality-root tmp_demo/importance_eval_final/weights \
-        --output-root tmp_demo/out
+        --output-dir tmp_demo/out
 """
 from __future__ import annotations
 
@@ -29,16 +29,21 @@ CLASSES   = [0] * 7 + [1] * 7 + [2] * 6   # pre-invasive, MIA, IAC
 def make_epoch_file(x0_real: torch.Tensor, rng, fold: int, epoch: int, out: pathlib.Path):
     out.mkdir(parents=True, exist_ok=True)
     n = N_PATIENTS
-    # x0_gen gets closer to real as epochs progress
     noise_scale = 1.0 - 0.015 * epoch
     x0_gen = x0_real + torch.from_numpy(
         (rng.standard_normal((n, DIM)) * noise_scale).astype("float32")
     )
+    # x0_frozen: frozen-section WSI features (required by umap_per_epoch.py)
+    x0_frozen = torch.from_numpy(rng.standard_normal((n, DIM)).astype("float32"))
+    # y: correct one-hot encoding — shape (N, num_classes)
+    y_idx = torch.tensor(CLASSES, dtype=torch.long)
+    y_onehot = torch.zeros(n, 3).scatter_(1, y_idx.unsqueeze(1), 1.0)
     payload = {
-        "x0_real": x0_real,
-        "x0_gen":  x0_gen,
-        "y":       torch.tensor(CLASSES, dtype=torch.long).unsqueeze(1).expand(n, 3).float(),
-        "case_ids": [f"fold{fold}_pt{i:03d}" for i in range(n)],
+        "x0_real":   x0_real,
+        "x0_gen":    x0_gen,
+        "x0_frozen": x0_frozen,
+        "y":         y_onehot,
+        "case_ids":  [f"fold{fold}_pt{i:03d}" for i in range(n)],
     }
     torch.save(payload, out / f"epoch_{epoch:03d}.pt")
 
@@ -57,7 +62,7 @@ def make_anchor_file(rng, fold: int, out: pathlib.Path):
         "x0_real":  x0_real,
         "modality_weights": modality_weights,
         "case_ids": [f"fold{fold}_pt{i:03d}" for i in range(n)],
-        "y": torch.zeros(n, dtype=torch.long),
+        "y": torch.tensor(CLASSES, dtype=torch.long),
     }
     torch.save(payload, out / f"fold_{fold}.pt")
 

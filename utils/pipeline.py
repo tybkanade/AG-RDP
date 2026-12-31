@@ -353,7 +353,7 @@ def load_diff_from_stage2_ckpt(model, ckpt_path: str, device="cuda"):
     _load_submodule_from_ckpt(model.diff, ckpt_path, prefix="diff.", tag="Stage-2 Diff", device=device)
     ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=False)
     mode = ckpt.get("residual") if isinstance(ckpt, dict) else None
-    if mode:
+    if mode in ("intra", "all"):
         model.enable_anchor(mode, ckpt.get("anchor_dropout", 0.2), ckpt.get("anchor_hidden", 768))
         sd = {k[len("anchor."):]: v for k, v in ckpt["model"].items() if k.startswith("anchor.")}
         model.anchor.load_state_dict(sd, strict=True)

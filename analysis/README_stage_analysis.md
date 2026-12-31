@@ -49,6 +49,7 @@ Fig. 7 shows three curves: Residual generation, Full-feature generation, and Anc
 **Residual generation** (the main AG-RDP Stage-2 run):
 ```bash
 python train.py stage2 --log_dir log/stage2 \
+    --residual intra \
     --feature_export_dir <path>/stage2_features
 ```
 

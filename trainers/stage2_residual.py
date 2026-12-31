@@ -11,7 +11,7 @@ from utils.pipeline import autocast_ctx, resolve_fold_ckpt
 
 def add_residual_args(p):
     g = p.add_argument_group("Stage-2 残差生成")
-    g.add_argument("--residual", choices=["intra", "all", "none"], default="none",
+    g.add_argument("--residual", choices=["intra", "all", "none"], default="intra",
                    help="Anchor 输入：intra = 冰冻 WSI（论文做法），all = [CT, 冰冻 WSI]（对比）；none = 直接全特征生成（无 Anchor，用于消融对照）")
     g.add_argument("--anchor_ckpt", default=None,
                    help="train.py anchor 训练的 Anchor（写法同 --stage1_ckpt，可含 {fold_id}）；--residual intra/all 时必需")
