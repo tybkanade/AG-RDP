@@ -102,40 +102,6 @@ python train.py stage3 \
   --seed 42
 ```
 
----
-
-## Reproducibility
-
-| Setting | Value |
-|---------|-------|
-| Data split seed | 42 (5-fold stratified cross-validation) |
-| Training seed | 42 (controls weight init, dropout, shuffle) |
-| DDIM sample steps | 10 |
-| n_val_samples | 1 |
-
-For fully deterministic GPU execution, set:
-```python
-torch.backends.cudnn.deterministic = True
-torch.backends.cudnn.benchmark = False
-```
-Note: complete bit-exact reproducibility across PyTorch versions or hardware configurations is not guaranteed.
-
----
-
-## GPU Timing (Table 5)
-
-Measurements were taken on a single NVIDIA GeForce RTX 4090 D with:
-- Batch size: 1
-- Warm-up: 50 forward passes before timing
-- Synchronization: `torch.cuda.synchronize()` before and after each timed section
-- Repetitions: 100 passes; mean reported
-- Precision: `torch.float32`
-- Memory: `torch.cuda.max_memory_allocated()` reset before each pass
-
-The frozen TITAN backbone and slide-level feature extraction are shared by all methods and excluded from all measurements.
-
----
-
 ## Baselines
 
 See [baselines.md](baselines.md) for source repositories and reproduction notes for each comparison method.
@@ -144,16 +110,6 @@ See [baselines.md](baselines.md) for source repositories and reproduction notes 
 
 ## Citation
 
-```bibtex
-@article{agrdp2026,
-  title={Anchor-Guided Residual Diffusion for Intraoperative Lung Adenocarcinoma Invasiveness Prediction},
-  author={...},
-  journal={Multimedia Systems},
-  year={2026}
-}
-```
-
----
 
 ## License
 
