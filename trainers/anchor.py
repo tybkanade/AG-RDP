@@ -40,14 +40,23 @@ def add_args(p):
     p.add_argument("--folds", type=int, nargs="*", default=None)
     p.add_argument("--num_workers", type=int, default=0)
     p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--feature_export_dir", default=None,
+                   help="可选：每个 epoch 结束后将测试折 anchor 特征导出到此目录（fold_k/epoch_NNN.pt），用于 MMD 曲线分析")
 
 
-def fit_anchor(toks_tr, real_tr, toks_te, real_te, sx, mu, args):
+def fit_anchor(toks_tr, real_tr, toks_te, real_te, sx, mu, args, fold_id=None):
     """在训练折上训练 args.epochs 个 epoch；返回 (anchor, 每个 epoch 的 train z-MSE / test R² 记录)"""
     torch.manual_seed(args.seed)
     g = torch.Generator().manual_seed(args.seed)
     anchor = AnchorPredictor(real_tr.size(1), args.mode, args.dropout, args.hidden)
     opt = torch.optim.AdamW(anchor.parameters(), lr=args.lr, weight_decay=args.wd)
+
+    # 按 epoch 导出目录（可选）
+    export_fold_dir = None
+    if getattr(args, "feature_export_dir", None) and fold_id is not None:
+        import pathlib
+        export_fold_dir = pathlib.Path(args.feature_export_dir) / f"fold_{fold_id}"
+        export_fold_dir.mkdir(parents=True, exist_ok=True)
 
     history = []
     for ep in range(1, args.epochs + 1):
@@ -61,8 +70,14 @@ def fit_anchor(toks_tr, real_tr, toks_te, real_te, sx, mu, args):
             total, n = total + float(loss) * len(b), n + len(b)
         anchor.eval()
         with torch.no_grad():
-            r2 = z_r2(anchor(toks_te), real_te, mu, sx)
+            z_anchor_ep = anchor(toks_te)
+            r2 = z_r2(z_anchor_ep, real_te, mu, sx)
         history.append({"epoch": ep, "train_zmse": total / n, "test_r2": r2})
+
+        if export_fold_dir is not None:
+            torch.save({"z_anchor": z_anchor_ep.cpu(), "x0_real": real_te.cpu()},
+                       export_fold_dir / f"epoch_{ep:03d}.pt")
+
     return anchor.eval(), history
 
 
@@ -101,7 +116,7 @@ def run(args):
         sx, mu = rtr.std(0).clamp_min(1e-4), rtr.mean(0)
         base = {"test_r2_intra_as_is": z_r2(tte[:, 1], rte, mu, sx), "test_r2_train_mean": z_r2(mu.expand_as(rte), rte, mu, sx)}
 
-        anchor, history = fit_anchor(ttr, rtr, tte, rte, sx, mu, args)
+        anchor, history = fit_anchor(ttr, rtr, tte, rte, sx, mu, args, fold_id=fold_id)
         torch.save({"anchor": anchor.state_dict(), "mode": args.mode, "hidden": args.hidden, "dropout": args.dropout,
                     "cfg": vars_cfg(args), "stage1_ckpt": stage1_ckpt},
                    os.path.join(fold_dir, "anchor.pth"))

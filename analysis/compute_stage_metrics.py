@@ -65,18 +65,25 @@ def collect_mmd(feature_root: Path, modality_root: Path, output_root: Path):
         real = first["x0_real"].float()
         case_ids = first["case_ids"]
         labels = first["y"].long()
-        anchor_export = read_pt(modality_root / f"fold_{fold}.pt")
-        if anchor_export["case_ids"] != case_ids or not torch.equal(anchor_export["y"], labels.argmax(dim=-1)):
-            raise ValueError(f"Anchor export does not match the held-out cases in fold {fold}")
-        anchor = anchor_export["z_anchor"].float()
-        if anchor.shape != real.shape:
-            raise ValueError(f"Anchor and real features have mismatched shapes in fold {fold}")
+
+        # Per-epoch anchor features: exported by trainers/anchor.py --feature_export_dir
+        # Falls back to fixed final anchor if per-epoch files are absent.
+        anchor_epoch_dir = feature_fold.parent.parent / "anchor_feature_export" / f"fold_{fold}"
+        has_per_epoch_anchor = all((anchor_epoch_dir / f"epoch_{ep:03d}.pt").exists() for ep in range(1, 41))
+
+        if not has_per_epoch_anchor:
+            # fixed anchor from Stage-3 importance export (z_anchor is constant across epochs)
+            anchor_export = read_pt(modality_root / f"fold_{fold}.pt")
+            if anchor_export["case_ids"] != case_ids or not torch.equal(anchor_export["y"], labels.argmax(dim=-1)):
+                raise ValueError(f"Anchor export does not match the held-out cases in fold {fold}")
+            fixed_anchor = anchor_export["z_anchor"].float()
+            if fixed_anchor.shape != real.shape:
+                raise ValueError(f"Anchor and real features have mismatched shapes in fold {fold}")
 
         sigma = fold_median_bandwidth(real)
         rr = real_real_reference(real, sigma, seed=4200 + fold)
         bandwidths[fold] = sigma
         sample_counts[fold] = len(real)
-        anchor_mmd = mmd_distance(anchor, real, sigma)
 
         for epoch, path in enumerate(epoch_files, start=1):
             current = read_pt(path)
@@ -84,11 +91,16 @@ def collect_mmd(feature_root: Path, modality_root: Path, output_root: Path):
                 raise ValueError(f"Fold {fold}, epoch {epoch} case order or labels changed")
             if not torch.allclose(current["x0_real"].float(), real, rtol=1e-5, atol=1e-6):
                 raise ValueError(f"Fold {fold}, epoch {epoch} real targets differ from epoch 1")
+
+            if has_per_epoch_anchor:
+                anchor_ep = read_pt(anchor_epoch_dir / f"epoch_{epoch:03d}.pt")["z_anchor"].float()
+            else:
+                anchor_ep = fixed_anchor
             fold_rows.append({
                 "fold": fold,
                 "epoch": epoch,
                 "generated_full_feature_mmd": mmd_distance(current["x0_gen"], real, sigma),
-                "anchor_mmd": anchor_mmd,
+                "anchor_mmd": mmd_distance(anchor_ep, real, sigma),
                 "real_real_mmd": rr,
                 "n_test": len(real),
                 "rbf_sigma": sigma,
