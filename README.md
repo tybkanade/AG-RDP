@@ -44,8 +44,6 @@ bash run_all.sh
 python train.py stage3 --log_dir log/eval --eval_ckpt log/stage3
 ```
 
-Per-stage options: `python train.py <stage> -h`.
-
 ---
 
 ## Reproducibility
