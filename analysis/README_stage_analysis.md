@@ -10,8 +10,7 @@ postoperative representation (`x0_gen = z_anchor + r_hat`) with its real
 postoperative representation for epochs 1-40. It also shows the fold-specific
 frozen Anchor representation and a Real-Real finite-sample reference. The
 Anchor is fixed during Stage-2, so its MMD is a horizontal baseline. A separate
-no-Anchor full-feature generation run was not exported, so this figure does not
-yet reproduce the paper's three-trajectory comparison. A Gaussian RBF kernel is used with a bandwidth fixed
+A Gaussian RBF kernel is used with a bandwidth fixed
 per fold to the median pairwise Euclidean distance among that fold's held-out
 real representations. The reported distance is the square root of the biased
 empirical MMD-squared estimator. Real-Real reference values average 100 seeded
