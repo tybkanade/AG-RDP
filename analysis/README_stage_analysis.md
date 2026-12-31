@@ -52,12 +52,13 @@ python train.py stage2 --log_dir log/stage2 \
     --feature_export_dir <path>/stage2_features
 ```
 
-**Full-feature generation** (run Stage-2 without `--residual`, i.e. CPD generates the full postop representation directly):
+**Full-feature generation** (run Stage-2 with `--residual none` — CPD generates the full postop representation directly without an Anchor):
 ```bash
 python train.py stage2 --log_dir log/stage2_fullfeature \
-    --feature_export_dir <path>/stage2_fullfeature_features
+    --feature_export_dir <path>/stage2_fullfeature_features \
+    --residual none
 ```
-No `--anchor_ckpt` or `--residual` flag — this runs the direct full-feature baseline.
+No `--anchor_ckpt` needed.
 
 **Anchor curve** (per-epoch anchor predictor output):
 ```bash
@@ -83,5 +84,5 @@ python analysis/compute_stage_metrics.py \
     --modality-root tmp_demo/importance_eval_final/weights \
     --output-dir tmp_demo/out
 ```
-This generates 2 folds × 5 epochs of random 768-dimensional features and runs the full metrics pipeline end-to-end.
+This generates 5 folds × 40 epochs of random 768-dimensional features and runs the full metrics pipeline end-to-end.
 

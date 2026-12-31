@@ -47,12 +47,15 @@ def make_anchor_file(rng, fold: int, out: pathlib.Path):
     out.mkdir(parents=True, exist_ok=True)
     n = N_PATIENTS
     rng2 = np.random.default_rng(fold * 100)
-    # fixed anchor per fold (Anchor Predictor output is constant after training)
     z_anchor = torch.from_numpy(rng2.standard_normal((n, DIM)).astype("float32"))
     x0_real  = torch.from_numpy(rng.standard_normal((n, DIM)).astype("float32"))
+    # modality_weights: N×3, each row sums to 1 (simulated CMAA fusion weights)
+    raw = torch.from_numpy(rng2.uniform(0.2, 0.6, (n, 3)).astype("float32"))
+    modality_weights = raw / raw.sum(dim=1, keepdim=True)
     payload = {
         "z_anchor": z_anchor,
         "x0_real":  x0_real,
+        "modality_weights": modality_weights,
         "case_ids": [f"fold{fold}_pt{i:03d}" for i in range(n)],
         "y": torch.zeros(n, dtype=torch.long),
     }

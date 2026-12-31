@@ -11,10 +11,10 @@ from utils.pipeline import autocast_ctx, resolve_fold_ckpt
 
 def add_residual_args(p):
     g = p.add_argument_group("Stage-2 残差生成")
-    g.add_argument("--residual", choices=["intra", "all"], default="intra",
-                   help="Anchor 输入：intra = 冰冻 WSI（论文做法），all = [CT, 冰冻 WSI]（对比）")
+    g.add_argument("--residual", choices=["intra", "all", "none"], default="none",
+                   help="Anchor 输入：intra = 冰冻 WSI（论文做法），all = [CT, 冰冻 WSI]（对比）；none = 直接全特征生成（无 Anchor，用于消融对照）")
     g.add_argument("--anchor_ckpt", default=None,
-                   help="train.py anchor 训练的 Anchor（写法同 --stage1_ckpt，可含 {fold_id}）；--residual 时必需")
+                   help="train.py anchor 训练的 Anchor（写法同 --stage1_ckpt，可含 {fold_id}）；--residual intra/all 时必需")
 
 
 @torch.no_grad()
@@ -38,7 +38,17 @@ def z_r2(pred, real, ref_mean, sx):
 
 
 def setup_residual(args, model, train_loader, encode, device, stage1_ckpt: str):
-    """加载并冻结 Anchor，把 diff 的 mean/std 设为训练集残差统计量。model 已加载 Stage-A / TitanAgg（及可选热启动权重）。"""
+    """加载并冻结 Anchor，把 diff 的 mean/std 设为训练集残差统计量。
+    args.residual == 'none' 时跳过 Anchor，直接用训练集 x0 统计归一化（全特征生成消融）。
+    """
+    if args.residual == "none":
+        # 全特征生成：CPD 直接生成 z_post，不使用 Anchor
+        toks, real = cache_stage_a(model, train_loader, encode, device)
+        mean, std = real.mean(0, keepdim=True), real.std(0, keepdim=True).clamp_min(1e-4)
+        model.diff.set_norm(mean.to(model.diff.mean.device), std.to(model.diff.std.device))
+        print(f"[Full-feature] x0 std mean={std.mean():.4f}")
+        return
+
     if args.lr_stage_a > 0:
         raise ValueError("--residual 需要 --lr_stage_a 0（Anchor 在冻结的 Stage-A 输出上训练）")
     if args.anchor_ckpt:
@@ -50,7 +60,7 @@ def setup_residual(args, model, train_loader, encode, device, stage1_ckpt: str):
         model.anchor.load_state_dict(ck["anchor"], strict=True)
         print(f"[Anchor] loaded {path}: {ck['cfg']}")
     else:
-        raise ValueError("--residual 需要 --anchor_ckpt（先运行 python train.py anchor）")
+        raise ValueError("--residual intra/all 需要 --anchor_ckpt（先运行 python train.py anchor）")
 
     model.anchor.eval()
     for p in model.anchor.parameters():
