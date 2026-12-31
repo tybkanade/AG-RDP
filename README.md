@@ -30,24 +30,21 @@ POST_WSI_ROOT = "/path/to/post_wsi/"       # postoperative TITAN slide features 
 
 ## Training
 
-```bash
-python train.py ct --log_dir log/ct && \
-python train.py wsi_post --log_dir log/wsi && \
-python train.py stage1 --log_dir log/stage1 --ct_ckpt log/ct && \
-python train.py anchor --log_dir log/anchor --stage1_ckpt log/stage1 --agg_ckpt log/wsi --stage1_mask_file log/stage1/fixed_missing_masks.pt && \
-python train.py stage2 --log_dir log/stage2 --stage1_ckpt log/stage1 --agg_ckpt log/wsi --stage1_mask_file log/stage1/fixed_missing_masks.pt --anchor_ckpt 'log/anchor/fold_{fold_id}/anchor.pth' && \
-python train.py stage3 --log_dir log/stage3 --stage2_ckpt log/stage2 --stage1_ckpt log/stage1 --agg_ckpt log/wsi --stage1_mask_file log/stage1/fixed_missing_masks.pt
-```
+Set data paths in `config/paths.py`, then:
 
-Per-stage options: `python train.py <stage> -h`.
+```bash
+bash run_all.sh
+```
 
 ---
 
 ## Inference
 
 ```bash
-python train.py stage3 --log_dir log/eval --stage2_ckpt log/stage2 --stage1_ckpt log/stage1 --agg_ckpt log/wsi --stage1_mask_file log/stage1/fixed_missing_masks.pt --eval_ckpt log/stage3
+python train.py stage3 --log_dir log/eval --eval_ckpt log/stage3
 ```
+
+Per-stage options: `python train.py <stage> -h`.
 
 ---
 
