@@ -45,5 +45,5 @@ number of held-out cases in each category pooled across folds.
 - `umap_feature_export/features/fold_*/epoch_*.pt`: real, generated,
   and frozen-section features for each held-out case and training epoch
 
-Run `plot_80_60_figures.py --data-dir <this-directory> --output-dir <plots>`
+Run `plot_stage_figures.py --data-dir <this-directory> --output-dir <plots>`
 after the source CSV files have been generated.
