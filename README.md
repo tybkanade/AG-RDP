@@ -1,7 +1,5 @@
 # AG-RDP: Anchor-Guided Residual Diffusion for Intraoperative Lung Adenocarcinoma Invasiveness Prediction
 
-This repository contains the training and inference code for AG-RDP, a multimodal framework for intraoperative LUAD invasiveness prediction.  
-Paper: *Anchor-Guided Residual Diffusion for Intraoperative Lung Adenocarcinoma Invasiveness Prediction* (Multimedia Systems, under review)
 
 ---
 
