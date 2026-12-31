@@ -46,24 +46,9 @@ python train.py stage3 --log_dir log/eval --eval_ckpt log/stage3
 
 ---
 
-## Reproducibility
-
-| Setting | Value |
-|---------|-------|
-| Data split seed | 42 (5-fold stratified cross-validation) |
-| Training seed | 42 |
-| DDIM sample steps | 10 |
-| n_val_samples | 1 |
-
----
 
 ## Baselines
 
 See [baselines.md](baselines.md) for source repositories and reproduction notes for each comparison method.
 
 ---
-
-## License
-
-The code in this repository is released under the MIT License.  
-Clinical data are not publicly available due to patient privacy restrictions; see the paper's Data Availability Statement for access requests.
