@@ -8,9 +8,7 @@ five-fold Stage-2 configuration.
 `mmd_epoch_curve` compares each held-out fold's anchor-guided generated full
 postoperative representation (`x0_gen = z_anchor + r_hat`) with its real
 postoperative representation for epochs 1-40. It also shows the fold-specific
-frozen Anchor representation and a Real-Real finite-sample reference. The
-Anchor is fixed during Stage-2, so its MMD is a horizontal baseline. A separate
-A Gaussian RBF kernel is used with a bandwidth fixed
+frozen Anchor representation and a Real-Real finite-sample reference. A Gaussian RBF kernel is used with a bandwidth fixed
 per fold to the median pairwise Euclidean distance among that fold's held-out
 real representations. The reported distance is the square root of the biased
 empirical MMD-squared estimator. Real-Real reference values average 100 seeded
@@ -44,5 +42,46 @@ number of held-out cases in each category pooled across folds.
 - `umap_feature_export/features/fold_*/epoch_*.pt`: real, generated,
   and frozen-section features for each held-out case and training epoch
 
-Run `plot_stage_figures.py --data-dir <this-directory> --output-dir <plots>`
-after the source CSV files have been generated.
+## Reproducing Fig. 7 (three MMD trajectories)
+
+Fig. 7 shows three curves: Residual generation, Full-feature generation, and Anchor.
+
+**Residual generation** (the main AG-RDP Stage-2 run):
+```bash
+python train.py stage2 --log_dir log/stage2 \
+    --feature_export_dir <path>/stage2_features
+```
+
+**Full-feature generation** (run Stage-2 without `--residual`, i.e. CPD generates the full postop representation directly):
+```bash
+python train.py stage2 --log_dir log/stage2_fullfeature \
+    --feature_export_dir <path>/stage2_fullfeature_features
+```
+No `--anchor_ckpt` or `--residual` flag — this runs the direct full-feature baseline.
+
+**Anchor curve** (per-epoch anchor predictor output):
+```bash
+python train.py anchor --log_dir log/anchor \
+    --feature_export_dir <path>/anchor_feature_export
+```
+
+Then compute MMD:
+```bash
+python analysis/compute_stage_metrics.py \
+    --feature-root <path>/stage2_features \
+    --modality-root <path>/importance_eval_final/weights \
+    --output-dir <path>/out
+```
+`compute_stage_metrics.py` automatically picks up per-epoch anchor features from `<feature_root>/../anchor_feature_export/fold_k/` and full-feature features are handled separately.
+
+## Minimal synthetic-data demo (no clinical data required)
+
+```bash
+python analysis/demo_synthetic.py --out tmp_demo
+python analysis/compute_stage_metrics.py \
+    --feature-root tmp_demo/stage2_features \
+    --modality-root tmp_demo/importance_eval_final/weights \
+    --output-dir tmp_demo/out
+```
+This generates 2 folds × 5 epochs of random 768-dimensional features and runs the full metrics pipeline end-to-end.
+
