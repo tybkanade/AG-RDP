@@ -21,6 +21,13 @@ diffusion checkpoints from the historical run were not retained, the saved
 epoch features come from this matching-config rerun and are not claimed to be
 bit-identical to the historical training trajectory.
 
+**Note on random-state isolation:** enabling `--feature_export_dir` causes one
+additional test-fold diffusion sampling call per epoch, which consumes extra
+random-number draws and shifts the subsequent training batch order relative to
+a run without export. The Fig. 7 curves were produced from a dedicated
+reproduction run with the same configuration and are therefore not
+sample-for-sample identical to the original training trajectory.
+
 ## Modality importance figure
 
 For each fold, the historical best Stage-3 checkpoint is evaluated on its

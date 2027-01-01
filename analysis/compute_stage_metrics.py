@@ -67,9 +67,19 @@ def collect_mmd(feature_root: Path, modality_root: Path, output_root: Path):
         labels = first["y"].long()
 
         # Per-epoch anchor features: exported by trainers/anchor.py --feature_export_dir
-        # Falls back to fixed final anchor if per-epoch files are absent.
+        # Falls back to fixed final anchor only when anchor_epoch_dir does not exist at all.
+        # Partial presence (some epoch files missing) raises an error rather than silently using fixed anchor.
         anchor_epoch_dir = feature_fold.parent.parent / "anchor_feature_export" / f"fold_{fold}"
-        has_per_epoch_anchor = all((anchor_epoch_dir / f"epoch_{ep:03d}.pt").exists() for ep in range(1, 41))
+        if anchor_epoch_dir.exists():
+            missing = [ep for ep in range(1, 41) if not (anchor_epoch_dir / f"epoch_{ep:03d}.pt").exists()]
+            if missing:
+                raise FileNotFoundError(
+                    f"anchor_feature_export/fold_{fold} exists but is missing epoch files: {missing}. "
+                    f"Re-run anchor training with --feature_export_dir or remove the directory to use fixed anchor."
+                )
+            has_per_epoch_anchor = True
+        else:
+            has_per_epoch_anchor = False
 
         if not has_per_epoch_anchor:
             # fixed anchor from Stage-3 importance export (z_anchor is constant across epochs)
