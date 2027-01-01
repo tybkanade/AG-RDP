@@ -75,7 +75,25 @@ python analysis/compute_stage_metrics.py \
     --modality-root <path>/importance_eval_final/weights \
     --output-dir <path>/out
 ```
-`compute_stage_metrics.py` automatically picks up per-epoch anchor features from `<feature_root>/../anchor_feature_export/fold_k/` and full-feature features are handled separately.
+
+To plot the three-curve MMD figure (residual + full-feature + anchor), also compute
+the full-feature run's summary and pass it to the plotting script:
+
+```bash
+python train.py stage2 --log_dir log/stage2_fullfeature \
+    --residual none \
+    --feature_export_dir <path>/stage2_fullfeature_features
+
+python analysis/compute_stage_metrics.py \
+    --feature-root <path>/stage2_fullfeature_features \
+    --modality-root <path>/importance_eval_final/weights \
+    --output-dir <path>/fullfeature_out
+
+python analysis/plot_stage_figures.py \
+    --data-dir <path>/out \
+    --fullfeature-summary <path>/fullfeature_out/mmd_summary.csv \
+    --output-dir <path>/plots
+```
 
 ## Minimal synthetic-data demo (no clinical data required)
 

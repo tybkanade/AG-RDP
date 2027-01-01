@@ -69,25 +69,25 @@ def plot_mmd(summary_path: Path, output_dir: Path, fullfeature_summary_path: Pat
     fig, ax = plt.subplots(figsize=(6.4, 3.35), constrained_layout=True)
     x = data["epoch"].to_numpy()
     series = [
-        ("Anchor-guided residual generation", "generated_full_feature_mean", "generated_full_feature_sd", "#D9534F", "o"),
-        ("Anchor", "anchor_mean", "anchor_sd", "#7D8597", "s"),
+        ("Anchor-guided residual generation", "generated_full_feature_mean", "generated_full_feature_sd", "#D9534F", "o", "-"),
+        ("Anchor", "anchor_mean", "anchor_sd", "#7D8597", "s", "-."),
     ]
     # Optional full-feature comparison curve (from --residual none run)
     if fullfeature_summary_path is not None:
         ff = pd.read_csv(fullfeature_summary_path).sort_values("epoch")
         ax.plot(ff["epoch"].to_numpy(), ff["generated_full_feature_mean"].to_numpy(),
                 color="#F0A500", linewidth=1.8, marker="^", markevery=5,
-                markersize=3.5, label="Full-feature generation", zorder=3)
+                markersize=3.5, linestyle="--", label="Full-feature generation", zorder=3)
         ax.fill_between(ff["epoch"].to_numpy(),
                         ff["generated_full_feature_mean"] - ff["generated_full_feature_sd"],
                         ff["generated_full_feature_mean"] + ff["generated_full_feature_sd"],
                         color="#F0A500", alpha=0.15, linewidth=0)
 
-    for label, mean_col, sd_col, color, marker in series:
+    for label, mean_col, sd_col, color, marker, ls in series:
         mean = data[mean_col].to_numpy()
         sd = data[sd_col].to_numpy()
         ax.plot(x, mean, color=color, linewidth=1.8, marker=marker, markevery=5,
-                markersize=3.5, label=label, zorder=3)
+                markersize=3.5, linestyle=ls, label=label, zorder=3)
         ax.fill_between(x, mean - sd, mean + sd, color=color, alpha=0.15, linewidth=0)
 
     real_real = float(data["real_real_mean"].mean())

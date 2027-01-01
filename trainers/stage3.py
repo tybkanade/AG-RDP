@@ -344,7 +344,7 @@ def run(args):
                                                                         args.log_dir, args.folds):
         train_loader, val_loader = make_loaders(full_ds, train_idx, val_idx, collate_fn, args.num_workers,
                                                 batch_size=args.batch_size)
-        test_loader, _ = make_loaders(full_ds, test_idx, test_idx, collate_fn, args.num_workers)
+        _, test_loader = make_loaders(full_ds, test_idx, test_idx, collate_fn, args.num_workers)
         class_weights = None
         if args.class_weight_power > 0:
             class_counts = full_ds.y[train_idx].sum(dim=0).float().to(device)

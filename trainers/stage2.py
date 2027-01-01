@@ -295,11 +295,13 @@ def run(args):
                                                   fold_id=fold_id, sample_ids=sample_keys(full_ds))
             # Export test-fold features (not val) each epoch so analysis scripts see consistent patients
             if args.feature_export_dir:
-                validate_one_epoch_stage2(model, test_loader, mask_manager, device, epoch, fold_dir,
+                last_test_stats = validate_one_epoch_stage2(model, test_loader, mask_manager, device, epoch, fold_dir,
                                           sample_steps=args.val_sample_steps,
                                           feature_export_dir=args.feature_export_dir,
                                           fold_id=fold_id, sample_ids=sample_keys(full_ds),
                                           split="test")
+            else:
+                last_test_stats = None
             print_epoch(epoch, train_stats, val_stats)
 
             ckpt_payload = {"epoch": epoch, "val_acc": float(val_stats["acc"]), "model": model.state_dict(),
@@ -311,14 +313,17 @@ def run(args):
                             **args.stage_a_arch}
 
         save_last_ckpt(ckpt_dir, ckpt_payload)
-        print(f"[Fold {fold_id}] Training done. Running final evaluation on held-out test fold...")
-        # Per-epoch feature export already covers epoch 40; final eval exports nothing extra
-        test_stats = validate_one_epoch_stage2(model, test_loader, mask_manager, device,
-                                               args.epochs, fold_dir,
-                                               sample_steps=args.val_sample_steps,
-                                               feature_export_dir=None,
-                                               fold_id=fold_id, sample_ids=sample_keys(full_ds),
-                                               split="test")
+        if last_test_stats is not None:
+            # Epoch-loop export already evaluated the final epoch's test fold; reuse it
+            test_stats = last_test_stats
+        else:
+            print(f"[Fold {fold_id}] Training done. Running final evaluation on held-out test fold...")
+            test_stats = validate_one_epoch_stage2(model, test_loader, mask_manager, device,
+                                                   args.epochs, fold_dir,
+                                                   sample_steps=args.val_sample_steps,
+                                                   feature_export_dir=None,
+                                                   fold_id=fold_id, sample_ids=sample_keys(full_ds),
+                                                   split="test")
         print(f"[Fold {fold_id}] Test Acc = {test_stats['acc']:.4f}")
 
     save_run_config(args.log_dir, args,
